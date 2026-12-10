@@ -4,7 +4,7 @@ import { verify } from "argon2";
 import { prisma } from "@/lib/db";
 import { authConfig } from "@/auth.config";
 import { writeAudit } from "@/lib/audit/audit-log";
-import { entranceOf } from "@/lib/auth/entrance";
+import { canUseEntrance } from "@/lib/auth/entrance";
 
 // Full (Node-runtime) Auth.js instance. Credentials provider verifies the
 // Argon2id hash and only lets ACTIVE users in (account is created on COO
@@ -56,7 +56,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!ok) return null;
 
         // Enforce the chosen sign-in entrance (landing-page button), if given.
-        if (as && entranceOf(user.designation, user.section?.type) !== as)
+        if (as && !canUseEntrance(user.designation, user.section?.type, as))
           return null;
 
         return {

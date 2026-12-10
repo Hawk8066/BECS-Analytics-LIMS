@@ -1,4 +1,5 @@
 import type { Designation, SectionType } from "@prisma/client";
+import { grantsCrossSectionRead } from "@/lib/auth/session";
 
 // Sign-in "entrances" shown as buttons on the landing page. Each user maps to
 // exactly one, and login is restricted to the matching entrance when chosen.
@@ -9,6 +10,24 @@ export type Entrance =
   | "client"
   | "vendor"
   | "outsource";
+
+// Accounts that read every lab (see CROSS_SECTION_DESIGNATIONS in session.ts) may
+// also come in through either lab's entrance, not only their own section's —
+// otherwise the COO / OM / admin are refused at the very doors they supervise.
+const LAB_ENTRANCES: Entrance[] = ["lahore-lab", "ryk-lab"];
+
+/** Whether `designation` may sign in through `entrance`. */
+export function canUseEntrance(
+  designation: Designation,
+  sectionType: SectionType | null | undefined,
+  entrance: string,
+): boolean {
+  if (entranceOf(designation, sectionType) === entrance) return true;
+  return (
+    grantsCrossSectionRead(designation) &&
+    LAB_ENTRANCES.includes(entrance as Entrance)
+  );
+}
 
 export function entranceOf(
   designation: Designation,
