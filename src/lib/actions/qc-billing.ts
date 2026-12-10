@@ -4,7 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth/current-user";
-import { canIssueInvoice, canManageParameters } from "@/lib/auth/perms";
+import {
+  canAdminister,
+  canIssueInvoice,
+  canManageParameters,
+} from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { publish } from "@/lib/feed/publish";
 import { generateMonthlyQcInvoice } from "@/lib/finance/qc-invoice";
@@ -147,4 +151,179 @@ export async function setProductBillingParameter(
 
   revalidatePath("/btf-qc");
   revalidatePath("/btf-qc/reports");
+}
+
+// --- Deleting setup records (ADMIN only) ------------------------------------
+
+export interface DeleteState {
+  ran?: boolean;
+  error?: string;
+  deleted?: string;
+}
+
+/** Plain-English list, e.g. "3 lots and 1 child product". */
+function joinReasons(parts: string[]): string {
+  if (parts.length <= 1) return parts[0] ?? "";
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * Delete a QC product type.
+ *
+ * `QcLot.productTypeId` is ON DELETE RESTRICT, so a product with any lot booked
+ * against it cannot go — the database would refuse anyway. Counting first turns
+ * that into a sentence that says what to do instead.
+ *
+ * Child products are a quieter hazard: `parentTypeId` is ON DELETE SET NULL, so
+ * deleting a parent would silently sever the Raw Zinc -> AOM -> Zabardast Urea
+ * lineage rather than failing. Refusing is better than losing traceability
+ * without saying so.
+ */
+export async function deleteProductType(
+  _prev: DeleteState,
+  formData: FormData,
+): Promise<DeleteState> {
+  const actor = await requireUser();
+  if (!canAdminister(actor.designation))
+    return { ran: true, error: "Only an application administrator can delete these." };
+
+  const id = String(formData.get("productTypeId") ?? "");
+  const product = await prisma.productType.findUnique({
+    where: { id },
+    select: {
+      name: true,
+      facilityId: true,
+      _count: { select: { lots: true, children: true } },
+    },
+  });
+  if (!product) return { ran: true, error: "That product no longer exists." };
+
+  const blockers: string[] = [];
+  if (product._count.lots)
+    blockers.push(
+      `${product._count.lots} lot${product._count.lots === 1 ? "" : "s"}`,
+    );
+  if (product._count.children)
+    blockers.push(
+      `${product._count.children} product${product._count.children === 1 ? "" : "s"} made from it`,
+    );
+
+  if (blockers.length)
+    return {
+      ran: true,
+      error:
+        `${product.name} still has ${joinReasons(blockers)}. ` +
+        (product._count.lots
+          ? "Clear the lots first — Reset lots below removes them all. "
+          : "") +
+        (product._count.children
+          ? "Re-point or delete the downstream products first, so the traceability chain is not silently broken."
+          : ""),
+    };
+
+  await prisma.productType.delete({ where: { id } });
+
+  await writeAudit({
+    actorId: actor.id,
+    action: "DELETE",
+    entityType: "ProductType",
+    entityId: id,
+    before: { name: product.name },
+    facilityId: product.facilityId,
+  });
+
+  revalidatePath("/btf-qc");
+  revalidatePath("/btf-qc/settings");
+  revalidatePath("/btf-qc/reports");
+  return { ran: true, deleted: product.name };
+}
+
+/**
+ * Delete a catalogue parameter.
+ *
+ * Parameters are shared across the whole lab, not owned by QC, so this refuses
+ * whenever one is referenced by real work: a sample's result, a standard's
+ * acceptance limit, a test package, or an outsource lab's price list. Those are
+ * all ON DELETE RESTRICT; the counts exist to explain rather than to guard.
+ *
+ * Price history and sector prices cascade away with it, which is right — they
+ * describe a rate that no longer exists.
+ *
+ * A product billed at it is NOT a blocker: that link is ON DELETE SET NULL. It
+ * is reported instead, because the quiet consequence is that the product stops
+ * being billable and its approved lots sit unbilled.
+ */
+export async function deleteParameter(
+  _prev: DeleteState,
+  formData: FormData,
+): Promise<DeleteState> {
+  const actor = await requireUser();
+  if (!canAdminister(actor.designation))
+    return { ran: true, error: "Only an application administrator can delete these." };
+
+  const id = String(formData.get("parameterId") ?? "");
+  const parameter = await prisma.parameter.findUnique({
+    where: { id },
+    select: {
+      name: true,
+      matrix: true,
+      _count: {
+        select: {
+          sampleParameters: true,
+          standardLimits: true,
+          packageLinks: true,
+          outsourceLabPrices: true,
+          qcProductTypes: true,
+        },
+      },
+    },
+  });
+  if (!parameter) return { ran: true, error: "That parameter no longer exists." };
+
+  const c = parameter._count;
+  const blockers: string[] = [];
+  if (c.sampleParameters)
+    blockers.push(`${c.sampleParameters} sample result${c.sampleParameters === 1 ? "" : "s"}`);
+  if (c.standardLimits)
+    blockers.push(`${c.standardLimits} standard limit${c.standardLimits === 1 ? "" : "s"}`);
+  if (c.packageLinks)
+    blockers.push(`${c.packageLinks} test package${c.packageLinks === 1 ? "" : "s"}`);
+  if (c.outsourceLabPrices)
+    blockers.push(`${c.outsourceLabPrices} outsource-lab price${c.outsourceLabPrices === 1 ? "" : "s"}`);
+
+  if (blockers.length)
+    return {
+      ran: true,
+      error:
+        `${parameter.name} is used by ${joinReasons(blockers)}, so it cannot be ` +
+        "deleted — removing it would orphan work that has already been reported.",
+    };
+
+  await prisma.parameter.delete({ where: { id } });
+
+  await writeAudit({
+    actorId: actor.id,
+    action: "DELETE",
+    entityType: "Parameter",
+    entityId: id,
+    before: {
+      name: parameter.name,
+      matrix: parameter.matrix,
+      // Worth recording: those products are now unpriced.
+      unlinkedFromProducts: c.qcProductTypes,
+    },
+    facilityId: actor.facilityId,
+  });
+
+  revalidatePath("/btf-qc/settings");
+  revalidatePath("/btf-qc/reports");
+  revalidatePath("/app/parameters");
+  return {
+    ran: true,
+    deleted:
+      parameter.name +
+      (c.qcProductTypes
+        ? ` — ${c.qcProductTypes} product${c.qcProductTypes === 1 ? "" : "s"} now unpriced`
+        : ""),
+  };
 }
