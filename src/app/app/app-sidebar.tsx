@@ -66,6 +66,7 @@ export function AppSidebar({
   canViewFinance,
   canManagePayroll,
   canRegisterOutsourceLab,
+  canViewLabAttendance,
   labs,
 }: {
   active: boolean;
@@ -76,6 +77,7 @@ export function AppSidebar({
   canViewFinance: boolean;
   canManagePayroll: boolean;
   canRegisterOutsourceLab: boolean;
+  canViewLabAttendance: boolean;
   labs: SidebarLab[];
 }) {
   const brand = <BecsLogo subtitle="LIMS" />;
@@ -192,6 +194,13 @@ export function AppSidebar({
             label="Repairs"
             icon={Wrench}
           />
+          {canViewLabAttendance && (
+            <SidebarLink
+              href={`/app/attendance/${l.slug}`}
+              label="Attendance"
+              icon={CalendarCheck}
+            />
+          )}
         </SidebarSection>
       ))}
 

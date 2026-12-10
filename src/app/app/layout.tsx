@@ -7,6 +7,7 @@ import {
   canViewFinance,
   canManagePayroll,
   canRegisterOutsourceLab,
+  canApproveLeave,
 } from "@/lib/auth/perms";
 import { readableFacilities } from "@/lib/facilities";
 import { getFeedSnapshot, EMPTY_SNAPSHOT } from "@/lib/feed/query";
@@ -54,6 +55,7 @@ export default async function AppLayout({
         canViewFinance={canViewFinance(user.designation)}
         canManagePayroll={canManagePayroll(user.designation)}
         canRegisterOutsourceLab={canRegisterOutsourceLab(user.designation)}
+        canViewLabAttendance={canApproveLeave(user.designation)}
         labs={labs}
       />
       <div className="flex min-w-0 flex-1 flex-col">
