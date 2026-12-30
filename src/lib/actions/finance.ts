@@ -222,6 +222,12 @@ export async function recordPayment(
   });
   if (!invoice) return { error: "Invoice not found." };
 
+  // Same rule as vendor bills: a payment can't take the invoice past its total,
+  // which would leave a credit on A/R that nothing records.
+  const alreadyPaid = invoice.payments.reduce((s, p) => s + p.amount, 0);
+  if (alreadyPaid + amount > invoice.amount)
+    return { error: "That is more than the outstanding balance on this invoice." };
+
   const entry = await postJournal({
     memo: `Payment for ${invoice.invoiceNo}`,
     createdById: actor.id,
@@ -240,8 +246,7 @@ export async function recordPayment(
     },
   });
 
-  const paid =
-    invoice.payments.reduce((s, p) => s + p.amount, 0) + amount;
+  const paid = alreadyPaid + amount;
   await prisma.invoice.update({
     where: { id: invoiceId },
     data: { status: paid >= invoice.amount ? "PAID" : "PARTIAL" },

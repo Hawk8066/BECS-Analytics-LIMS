@@ -209,6 +209,10 @@ export async function recordOutsourcePayment(
   });
   if (!bill) return { error: "Bill not found." };
 
+  const alreadyPaid = bill.payments.reduce((s, p) => s + p.amount, 0);
+  if (alreadyPaid + amount > bill.amount)
+    return { error: "That is more than the outstanding balance on this bill." };
+
   const entry = await postJournal({
     memo: `Payment for ${bill.billNo}`,
     createdById: actor.id,
@@ -221,7 +225,7 @@ export async function recordOutsourcePayment(
     data: { billId, amount, method, paidById: actor.id, journalEntryId: entry.id },
   });
 
-  const paid = bill.payments.reduce((s, p) => s + p.amount, 0) + amount;
+  const paid = alreadyPaid + amount;
   await prisma.outsourceBill.update({
     where: { id: billId },
     data: { status: paid >= bill.amount ? "PAID" : "PARTIAL" },

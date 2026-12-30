@@ -2,7 +2,11 @@ import { Fragment } from "react";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
-import { canManageParameters, canApproveParameter } from "@/lib/auth/perms";
+import {
+  canManageParameters,
+  canManageStandards,
+  canApproveParameter,
+} from "@/lib/auth/perms";
 import { approveAllParameters, approveParameter } from "@/lib/actions/parameters";
 import { priceEntry, type PriceEntry } from "@/lib/pricing";
 import { AddParameter } from "./add-parameter";
@@ -266,7 +270,9 @@ export default async function ParametersPage() {
           }))
           .sort((a, b) => a.parameterName.localeCompare(b.parameterName)),
       }))}
-      canManage={canManage}
+      // Its own capability, matching the standards actions — an admin can grant
+      // one without the other in the capability matrix.
+      canManage={canManageStandards(user.designation)}
     />
   );
 

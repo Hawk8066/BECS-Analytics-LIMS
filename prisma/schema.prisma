@@ -1390,8 +1390,24 @@ model GoodsReceipt {
 
   grn        GRN?
   inspection IncomingInspection?
+  lines      GoodsReceiptLine[]
 
   @@index([poId])
+}
+
+// What actually arrived in one delivery, per ordered line. The GRN credits
+// these quantities (not the whole PO), so partial deliveries add up correctly.
+// Keyed to the PO line, or to the PR line for legacy POs without PO lines.
+model GoodsReceiptLine {
+  id             String       @id @default(uuid())
+  goodsReceiptId String
+  goodsReceipt   GoodsReceipt @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
+  poLineId       String?
+  prLineId       String?
+  description    String
+  quantity       Int
+
+  @@index([goodsReceiptId])
 }
 
 // Answer to a yes/no inspection check (NA = not applicable / not checked).
