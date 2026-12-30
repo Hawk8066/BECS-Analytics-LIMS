@@ -10,13 +10,12 @@ import { writeAudit } from "@/lib/audit/audit-log";
 import { publish } from "@/lib/feed/publish";
 import { nextNumber } from "@/lib/numbering";
 import { postJournal } from "@/lib/finance/posting";
+import { recordDocumentPayment } from "@/lib/finance/payments";
+import { formRupeesToPaisa as toPaisa } from "@/lib/money";
+import { defineAction } from "@/lib/actions/define-action";
+import { InvoicePaymentInput } from "@/lib/finance/payment-input";
 
 export type FormState = { error?: string; ok?: boolean };
-
-function toPaisa(pkr: string): number {
-  const n = parseFloat(pkr);
-  return Number.isFinite(n) ? Math.round(n * 100) : 0;
-}
 
 const InvoiceSchema = z.object({
   clientId: z.string().min(1, "Select a client"),
@@ -44,32 +43,41 @@ export async function issueInvoice(
     where: { id: actor.facilityId },
   });
   const year = new Date().getFullYear();
-  const invoiceNo = await nextNumber({
-    key: `INV:${facility!.code}:${year}`,
-    prefix: `INV-${facility!.code}`,
-    year,
-    pad: 5,
+  // Number, ledger entry and invoice in one transaction: all or nothing.
+  const invoice = await prisma.$transaction(async (tx) => {
+    const invoiceNo = await nextNumber(
+      {
+        key: `INV:${facility!.code}:${year}`,
+        prefix: `INV-${facility!.code}`,
+        year,
+        pad: 5,
+      },
+      tx,
+    );
+    const entry = await postJournal(
+      {
+        memo: `Invoice ${invoiceNo}`,
+        createdById: actor.id,
+        lines: [
+          { accountCode: "1100", debit: amount }, // Accounts Receivable
+          { accountCode: "4000", credit: amount }, // Sales Revenue
+        ],
+      },
+      tx,
+    );
+    return tx.invoice.create({
+      data: {
+        invoiceNo,
+        clientId: d.clientId,
+        amount,
+        memo: d.memo || null,
+        issuedById: actor.id,
+        journalEntryId: entry.id,
+        facilityId: actor.facilityId,
+      },
+    });
   });
-
-  const entry = await postJournal({
-    memo: `Invoice ${invoiceNo}`,
-    createdById: actor.id,
-    lines: [
-      { accountCode: "1100", debit: amount }, // Accounts Receivable
-      { accountCode: "4000", credit: amount }, // Sales Revenue
-    ],
-  });
-  const invoice = await prisma.invoice.create({
-    data: {
-      invoiceNo,
-      clientId: d.clientId,
-      amount,
-      memo: d.memo || null,
-      issuedById: actor.id,
-      journalEntryId: entry.id,
-      facilityId: actor.facilityId,
-    },
-  });
+  const invoiceNo = invoice.invoiceNo;
 
   await writeAudit({
     actorId: actor.id,
@@ -145,38 +153,41 @@ export async function issueInvoiceForQuotation(formData: FormData): Promise<void
 
   const facility = await prisma.facility.findUnique({ where: { id: actor.facilityId } });
   const year = new Date().getFullYear();
-  const invoiceNo = await nextNumber({
-    key: `INV:${facility!.code}:${year}`,
-    prefix: `INV-${facility!.code}`,
-    year,
-    pad: 5,
-  });
+  const { invoice, invoiceNo } = await prisma.$transaction(async (tx) => {
+    const invoiceNo = await nextNumber({
+      key: `INV:${facility!.code}:${year}`,
+      prefix: `INV-${facility!.code}`,
+      year,
+      pad: 5,
+    }, tx);
 
-  const entry = await postJournal({
-    memo: `Invoice ${invoiceNo} — ${quote.quoteNo}`,
-    createdById: actor.id,
-    lines: [
-      { accountCode: "1100", debit: amount }, // Accounts Receivable (tax-inclusive)
-      { accountCode: "4000", credit: net }, // Sales Revenue (net of tax)
-      ...(tax > 0 ? [{ accountCode: "2100", credit: tax }] : []), // Sales Tax Payable
-    ],
-  });
-  const invoice = await prisma.invoice.create({
-    data: {
-      invoiceNo,
-      clientId: quote.clientId,
-      quotationId: quote.id,
-      subtotal,
-      discountKind,
-      discountValue,
-      taxPct,
-      amount,
-      memo: `Testing services — ${quote.quoteNo}`,
-      issuedById: actor.id,
-      journalEntryId: entry.id,
-      facilityId: actor.facilityId,
-      items: { create: lines },
-    },
+    const entry = await postJournal({
+      memo: `Invoice ${invoiceNo} — ${quote.quoteNo}`,
+      createdById: actor.id,
+      lines: [
+        { accountCode: "1100", debit: amount }, // Accounts Receivable (tax-inclusive)
+        { accountCode: "4000", credit: net }, // Sales Revenue (net of tax)
+        ...(tax > 0 ? [{ accountCode: "2100", credit: tax }] : []), // Sales Tax Payable
+      ],
+    }, tx);
+    const invoice = await tx.invoice.create({
+      data: {
+        invoiceNo,
+        clientId: quote.clientId,
+        quotationId: quote.id,
+        subtotal,
+        discountKind,
+        discountValue,
+        taxPct,
+        amount,
+        memo: `Testing services — ${quote.quoteNo}`,
+        issuedById: actor.id,
+        journalEntryId: entry.id,
+        facilityId: actor.facilityId,
+        items: { create: lines },
+      },
+    });
+    return { invoice, invoiceNo };
   });
 
   await writeAudit({
@@ -203,69 +214,44 @@ export async function issueInvoiceForQuotation(formData: FormData): Promise<void
 }
 
 // Record a client payment: posts Dr Bank / Cr Accounts Receivable.
-export async function recordPayment(
-  _prev: FormState,
-  formData: FormData,
-): Promise<FormState> {
-  const actor = await requireUser();
-  if (!canRecordPayment(actor.designation))
-    return { error: "Not permitted to record payments." };
-
-  const invoiceId = String(formData.get("invoiceId"));
-  const amount = toPaisa(String(formData.get("amount") || "0"));
-  const method = String(formData.get("method") || "") || null;
-  if (amount <= 0) return { error: "Amount must be greater than zero." };
-
-  const invoice = await prisma.invoice.findUnique({
-    where: { id: invoiceId },
-    include: { payments: true },
-  });
-  if (!invoice) return { error: "Invoice not found." };
-
-  const entry = await postJournal({
-    memo: `Payment for ${invoice.invoiceNo}`,
-    createdById: actor.id,
-    lines: [
-      { accountCode: "1010", debit: amount }, // Bank
-      { accountCode: "1100", credit: amount }, // Accounts Receivable
-    ],
-  });
-  await prisma.payment.create({
-    data: {
-      invoiceId,
+export const recordPayment = defineAction({
+  can: canRecordPayment,
+  denied: "Not permitted to record payments.",
+  schema: InvoicePaymentInput,
+  handler: async ({ actor, input }) => {
+    const { invoiceId, amount, method } = input;
+    // Lock, balance check, ledger entry, payment and status: one transaction.
+    const result = await recordDocumentPayment({
+      kind: "invoice",
+      docId: invoiceId,
       amount,
       method,
-      receivedById: actor.id,
-      journalEntryId: entry.id,
-    },
-  });
+      actorId: actor.id,
+    });
+    if (!result.ok) return { error: result.error };
+    const invoice = { facilityId: result.facilityId ?? undefined, docNo: result.docNo };
 
-  const paid =
-    invoice.payments.reduce((s, p) => s + p.amount, 0) + amount;
-  await prisma.invoice.update({
-    where: { id: invoiceId },
-    data: { status: paid >= invoice.amount ? "PAID" : "PARTIAL" },
-  });
 
-  await writeAudit({
-    actorId: actor.id,
-    action: "CREATE",
-    entityType: "Payment",
-    entityId: invoiceId,
-    after: { amount },
-    facilityId: invoice.facilityId,
-  });
-  await publish({
-    template: "paymentReceived",
-    params: {
-      invoiceNo: invoice.invoiceNo,
-      invoiceId,
-      amount: (amount / 100).toLocaleString("en-PK"),
-    },
-    actor,
-    facilityId: invoice.facilityId,
-  });
+    await writeAudit({
+      actorId: actor.id,
+      action: "CREATE",
+      entityType: "Payment",
+      entityId: invoiceId,
+      after: { amount },
+      facilityId: invoice.facilityId,
+    });
+    await publish({
+      template: "paymentReceived",
+      params: {
+        invoiceNo: invoice.docNo,
+        invoiceId,
+        amount: (amount / 100).toLocaleString("en-PK"),
+      },
+      actor,
+      facilityId: invoice.facilityId,
+    });
 
-  revalidatePath(`/app/finance/invoices/${invoiceId}`);
-  return { ok: true };
-}
+    revalidatePath(`/app/finance/invoices/${invoiceId}`);
+    return { ok: true };
+  },
+});

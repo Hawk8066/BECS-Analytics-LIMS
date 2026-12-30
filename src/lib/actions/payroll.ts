@@ -136,19 +136,24 @@ export async function approvePayrollRun(formData: FormData): Promise<void> {
   ];
   if (deductions > 0) lines.push({ accountCode: "2000", credit: deductions }); // AP (statutory)
 
-  const entry = await postJournal({
-    memo: `Payroll ${run.runNo}`,
-    createdById: actor.id,
-    lines,
-  });
-  await prisma.payrollRun.update({
-    where: { id },
-    data: {
-      status: "APPROVED",
-      approvedById: actor.id,
-      approvedAt: new Date(),
-      journalEntryId: entry.id,
-    },
+  // Approve and post together. The conditional update means a second click (or
+  // a second approver) finds the run no longer DRAFT and rolls back its entry,
+  // so a run is never posted to the ledger twice.
+  await prisma.$transaction(async (tx) => {
+    const entry = await postJournal(
+      { memo: `Payroll ${run.runNo}`, createdById: actor.id, lines },
+      tx,
+    );
+    const { count } = await tx.payrollRun.updateMany({
+      where: { id, status: "DRAFT" },
+      data: {
+        status: "APPROVED",
+        approvedById: actor.id,
+        approvedAt: new Date(),
+        journalEntryId: entry.id,
+      },
+    });
+    if (count === 0) throw new Error("Run is already approved.");
   });
   await writeAudit({
     actorId: actor.id,

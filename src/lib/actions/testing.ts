@@ -204,6 +204,11 @@ export async function enterResult(
   if (!sp) return { error: "Line item not found." };
   if (sp.assignedToId !== actor.id)
     return { error: "Only the analyst assigned to this parameter can enter its result." };
+  // Results are entered while the sample is out for testing. Once it moves on
+  // (results entered, verified, reported) a value must not change underneath
+  // the verifier or a released report.
+  if (sp.sample.status !== "ASSIGNED")
+    return { error: "This sample is past result entry; its results can no longer change." };
   if (!resultValue) return { error: "Result is required." };
   if (!registerRaw || !pageNo)
     return { error: "Register # and Page # are required." };

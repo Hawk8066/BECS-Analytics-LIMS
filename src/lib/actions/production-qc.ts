@@ -173,10 +173,16 @@ export async function enterResult(
   if (!isManager && lot.assignedToId !== actor.id)
     return { error: "This sample is not assigned to you." };
 
+  // A decided lot is final: an approved one may already be on an invoice.
+  // Booked lots take a first result; submitted ones can be corrected until the
+  // Lab Manager decides. The conditional update holds even against a race.
+  if (lot.status !== "BOOKED" && lot.status !== "SUBMITTED")
+    return { error: `This lot is ${lot.status.toLowerCase()} and its result can no longer change.` };
+
   const verdict = judge(value, lot.productType.specMin, lot.productType.specMax);
 
-  await prisma.qcLot.update({
-    where: { id: lotId },
+  const { count } = await prisma.qcLot.updateMany({
+    where: { id: lotId, status: { in: ["BOOKED", "SUBMITTED"] } },
     data: {
       resultValue: value,
       verdict,
@@ -185,6 +191,7 @@ export async function enterResult(
       testedAt: new Date(),
     },
   });
+  if (count === 0) return { error: "This lot was decided while you were entering the result." };
 
   await writeAudit({
     actorId: actor.id,

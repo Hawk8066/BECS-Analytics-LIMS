@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { canManageQuotations, canRegisterSample } from "@/lib/auth/perms";
 import { setQuotationStatus } from "@/lib/actions/quotations";
+import { nextQuotationStatuses } from "@/lib/quotations/status";
 import { loadSampleFormData } from "../../samples/form-data";
 import { RegisterSampleButton } from "../../samples/register-sample-button";
 import { formatDate } from "@/lib/format";
@@ -208,9 +209,7 @@ export default async function QuotationDetailPage({
 
       {canManage && (
         <div className="flex flex-wrap gap-2">
-          {(["SENT", "ACCEPTED", "REJECTED", "DRAFT"] as const)
-            .filter((s) => s !== q.status)
-            .map((s) => (
+          {nextQuotationStatuses(q.status).map((s) => (
               <form key={s} action={setQuotationStatus}>
                 <input type="hidden" name="quotationId" value={q.id} />
                 <input type="hidden" name="status" value={s} />

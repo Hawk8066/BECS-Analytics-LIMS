@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth/current-user";
 import { canManageQuotations } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
+import { canMoveQuotation } from "@/lib/quotations/status";
 import { priceAt } from "@/lib/pricing";
 
 export type FormState = { error?: string };
@@ -153,15 +154,26 @@ export async function setQuotationStatus(formData: FormData): Promise<void> {
 
   const id = String(formData.get("quotationId"));
   const status = String(formData.get("status"));
-  if (!["DRAFT", "SENT", "ACCEPTED", "REJECTED"].includes(status))
-    throw new Error("Invalid status.");
+  const quote = await prisma.testQuotation.findUnique({
+    where: { id },
+    select: { status: true },
+  });
+  if (!quote) throw new Error("Quotation not found.");
+  if (!canMoveQuotation(quote.status, status))
+    throw new Error(`A ${quote.status.toLowerCase()} quotation can't be marked ${status.toLowerCase()}.`);
 
-  await prisma.testQuotation.update({ where: { id }, data: { status } });
+  // Conditional on the status we checked, so two people can't race it.
+  const { count } = await prisma.testQuotation.updateMany({
+    where: { id, status: quote.status },
+    data: { status },
+  });
+  if (count === 0) throw new Error("This quotation changed while you were viewing it. Reload and try again.");
   await writeAudit({
     actorId: actor.id,
     action: "UPDATE",
     entityType: "TestQuotation",
     entityId: id,
+    before: { status: quote.status },
     after: { status },
   });
   revalidatePath(`/app/quotations/${id}`);

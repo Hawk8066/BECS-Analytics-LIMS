@@ -161,10 +161,15 @@ export async function rejectPR(formData: FormData): Promise<void> {
   const pr = await prisma.purchaseRequest.findUnique({ where: { id } });
   if (!pr) throw new Error("PR not found.");
 
-  await prisma.purchaseRequest.update({
-    where: { id },
+  // Only a PR still under review can be rejected. Once approved it has quotes,
+  // POs and possibly deliveries hanging off it; rejecting it then would orphan
+  // them. The conditional update also stops two people racing a decision.
+  const { count } = await prisma.purchaseRequest.updateMany({
+    where: { id, status: { in: ["SUBMITTED", "VERIFIED"] } },
     data: { status: "REJECTED" },
   });
+  if (count === 0)
+    throw new Error(`This PR can no longer be rejected (it is ${pr.status}).`);
   await writeAudit({
     actorId: actor.id,
     action: "REJECT",

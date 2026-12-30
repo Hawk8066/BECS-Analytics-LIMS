@@ -21,7 +21,9 @@ import {
 } from "@/lib/actions/purchase-requests";
 import { generatePO } from "@/lib/actions/procurement";
 import { canAccessPR } from "@/lib/procurement/access";
-import { issueGRN, markReceived } from "@/lib/actions/receiving";
+import { issueGRN } from "@/lib/actions/receiving";
+import { orderedLines, remainingByLine } from "@/lib/procurement/receiving-qty";
+import { ReceiveButton } from "./receive-button";
 import { packQtyLabel } from "@/lib/procurement/format";
 import { inspectionSection } from "@/lib/procurement/inspection";
 import { AddQuotationButton } from "./add-quotation-button";
@@ -67,7 +69,7 @@ export default async function PRDetailPage({
           vendor: true,
           lines: { include: { prLine: { select: { category: true } } } },
           receipts: {
-            include: { grn: true, inspection: { select: { id: true } } },
+            include: { grn: true, lines: true, inspection: { select: { id: true } } },
             orderBy: { receivedAt: "asc" },
           },
         },
@@ -380,6 +382,15 @@ export default async function PRDetailPage({
                 name: l.description,
                 section: inspectionSection(l.prLine.category),
               }));
+              // Per line: ordered and still due, for the delivery form.
+              const ordered = orderedLines({ lines: po.lines, pr: { lines: pr.lines } });
+              const remaining = remainingByLine(ordered, po.receipts);
+              const deliveryLines = ordered.map((l) => ({
+                key: l.key,
+                description: l.description,
+                ordered: l.ordered,
+                remaining: remaining.get(l.key) ?? 0,
+              }));
               return (
               <div key={po.id} className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -391,12 +402,7 @@ export default async function PRDetailPage({
                   </div>
                   {canMarkReceived(user.designation) &&
                     po.status !== "RECEIVED" && (
-                      <form action={markReceived}>
-                        <input type="hidden" name="poId" value={po.id} />
-                        <Button size="sm" type="submit">
-                          Mark delivery received
-                        </Button>
-                      </form>
+                      <ReceiveButton poId={po.id} poNo={po.poNo} lines={deliveryLines} />
                     )}
                 </div>
                 {po.receipts.length === 0 ? (
@@ -418,6 +424,13 @@ export default async function PRDetailPage({
                         <TableRow key={r.id}>
                           <TableCell className="text-muted-foreground">
                             {formatDate(r.receivedAt)}
+                            {r.lines.length > 0 && (
+                              <span className="block text-xs">
+                                {r.lines
+                                  .map((l) => `${l.quantity} × ${l.description}`)
+                                  .join(", ")}
+                              </span>
+                            )}
                           </TableCell>
                           <TableCell>
                             <Badge

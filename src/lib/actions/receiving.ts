@@ -19,6 +19,20 @@ import { publish } from "@/lib/feed/publish";
 import { nextNumber } from "@/lib/numbering";
 import { inventoryCategoryFor } from "@/lib/inventory";
 import { isServiceCategory } from "@/lib/procurement/service";
+import {
+  fullyAccepted,
+  orderedLines,
+  parseDelivery,
+  remainingByLine,
+  type ReceiptQty,
+} from "@/lib/procurement/receiving-qty";
+
+// The PO with everything needed to work out what is ordered and what has come.
+const poForReceiving = {
+  lines: { include: { prLine: { select: { category: true } } } },
+  pr: { include: { lines: true } },
+  receipts: { include: { lines: true, grn: { select: { id: true } } } },
+} as const;
 
 const toAns = (v: FormDataEntryValue | null): CheckAnswer | null => {
   const s = String(v ?? "");
@@ -29,25 +43,57 @@ const toExp = (v: FormDataEntryValue | null): ExpiryCheck | null => {
   return s in ExpiryCheck ? (s as ExpiryCheck) : null;
 };
 
-// Purchase Officer marks a delivery received against a PO (partial OK, BR-19).
-export async function markReceived(formData: FormData): Promise<void> {
+// Purchase Officer marks a delivery received against a PO (partial OK, BR-19),
+// recording how much of each line arrived. The GRN later credits exactly that.
+export type DeliveryState = { error?: string; ok?: boolean } | undefined;
+
+export async function markReceived(
+  _prev: DeliveryState,
+  formData: FormData,
+): Promise<DeliveryState> {
   const actor = await requireUser();
   if (!canMarkReceived(actor.designation))
-    throw new Error("Not permitted to receive goods.");
+    return { error: "Not permitted to receive goods." };
 
   const poId = String(formData.get("poId"));
-  const po = await prisma.purchaseOrder.findUnique({ where: { id: poId } });
-  if (!po) throw new Error("PO not found.");
+  const po = await prisma.purchaseOrder.findUnique({
+    where: { id: poId },
+    include: poForReceiving,
+  });
+  if (!po) return { error: "PO not found." };
+  if (po.status !== "ISSUED") return { error: `This PO is ${po.status.toLowerCase()}.` };
+
+  const lines = orderedLines(po);
+  const remaining = remainingByLine(lines, po.receipts as ReceiptQty[]);
+  const parsed = parseDelivery(lines, remaining, (n) => {
+    const v = formData.get(n);
+    return v === null ? null : String(v);
+  });
+  if (!parsed.ok) return { error: parsed.error };
 
   const receipt = await prisma.goodsReceipt.create({
-    data: { poId, receivedById: actor.id },
+    data: {
+      poId,
+      receivedById: actor.id,
+      lines: {
+        create: parsed.lines.map((l) => ({
+          poLineId: l.poLineId,
+          prLineId: l.prLineId,
+          description: l.description,
+          quantity: l.quantity,
+        })),
+      },
+    },
   });
   await writeAudit({
     actorId: actor.id,
     action: "CREATE",
     entityType: "GoodsReceipt",
     entityId: receipt.id,
-    after: { poId },
+    after: {
+      poId,
+      lines: parsed.lines.map((l) => ({ item: l.description, quantity: l.quantity })),
+    },
   });
   await publish({
     template: "goodsReceived",
@@ -55,6 +101,7 @@ export async function markReceived(formData: FormData): Promise<void> {
     actor,
   });
   revalidatePath(`/app/procurement/${po.prId}`);
+  return { ok: true };
 }
 
 // OM (Lahore) / Lab Manager (RYK) inspects a delivery against the Incoming
@@ -161,15 +208,7 @@ export async function issueGRN(formData: FormData): Promise<void> {
   const id = String(formData.get("receiptId"));
   const receipt = await prisma.goodsReceipt.findUnique({
     where: { id },
-    include: {
-      grn: true,
-      po: {
-        include: {
-          lines: { include: { prLine: { select: { category: true } } } },
-          pr: { include: { lines: true } },
-        },
-      },
-    },
+    include: { grn: true, lines: true, po: { include: poForReceiving } },
   });
   if (!receipt) throw new Error("Receipt not found.");
   if (receipt.status !== "ACCEPTED")
@@ -179,27 +218,45 @@ export async function issueGRN(formData: FormData): Promise<void> {
   const main = await prisma.store.findFirst({ where: { type: "MAIN" } });
   if (!main) throw new Error("Main store not configured.");
 
-  // Credit only the lines this PO covers (a PR can split across vendor POs).
-  // Legacy POs have no PurchaseOrderLine rows — fall back to all PR lines. Each
-  // received line lands under its designated register category.
-  //
+  // Credit what this delivery brought, line by line. A delivery recorded before
+  // quantities were captured has no lines: it takes the whole PO, as before, but
+  // only when no other GRN exists on the PO — otherwise stock would be counted
+  // twice, which is the bug this replaces.
+  const ordered = orderedLines(receipt.po);
+  const legacy = receipt.lines.length === 0;
+  if (legacy && receipt.po.receipts.some((r) => r.grn))
+    throw new Error(
+      "This delivery has no recorded quantities and the PO already has a GRN. " +
+        "Record the quantities on a new delivery instead.",
+    );
+  const deliveredLines = legacy
+    ? ordered.map((l) => ({ ...l, quantity: l.ordered }))
+    : receipt.lines.flatMap((rl) => {
+        const o = ordered.find((x) =>
+          rl.poLineId ? x.poLineId === rl.poLineId : x.prLineId === rl.prLineId,
+        );
+        return o ? [{ description: rl.description, quantity: rl.quantity, category: o.category }] : [];
+      });
+
   // Service lines (equipment repair) are dropped: the work is received and
   // inspected like anything else, but there is no article to put on a shelf —
   // crediting one would invent a stock item named after the job. A service-only
   // PO therefore issues a GRN that stocks nothing, which is correct.
-  const received = (
-    receipt.po.lines.length > 0
-      ? receipt.po.lines.map((l) => ({
-          description: l.description,
-          quantity: l.quantity,
-          category: l.prLine.category,
-        }))
-      : receipt.po.pr.lines.map((l) => ({
-          description: l.description,
-          quantity: l.quantity,
-          category: l.category,
-        }))
-  ).filter((r) => !isServiceCategory(r.category));
+  const received = deliveredLines
+    .filter((r) => !isServiceCategory(r.category))
+    .map((r) => ({ description: r.description, quantity: r.quantity, category: r.category }));
+
+  // The PO is RECEIVED once everything ordered has arrived on a GRN'd delivery.
+  const withGrn: ReceiptQty[] = receipt.po.receipts
+    .filter((r) => r.grn || r.id === receipt.id)
+    .map((r) => ({
+      status: "ACCEPTED",
+      lines:
+        r.lines.length > 0
+          ? r.lines
+          : ordered.map((o) => ({ poLineId: o.poLineId, prLineId: o.prLineId, quantity: o.ordered })),
+    }));
+  const poComplete = fullyAccepted(ordered, withGrn);
 
   const year = new Date().getFullYear();
   const grnNo = await nextNumber({
@@ -244,10 +301,11 @@ export async function issueGRN(formData: FormData): Promise<void> {
         });
       }
     }
-    await tx.purchaseOrder.update({
-      where: { id: receipt.poId },
-      data: { status: "RECEIVED" },
-    });
+    if (poComplete)
+      await tx.purchaseOrder.update({
+        where: { id: receipt.poId },
+        data: { status: "RECEIVED" },
+      });
   });
 
   await writeAudit({
@@ -255,7 +313,10 @@ export async function issueGRN(formData: FormData): Promise<void> {
     action: "CREATE",
     entityType: "GRN",
     entityId: grnNo,
-    after: { lines: received.length },
+    after: {
+      lines: received.map((r) => ({ item: r.description, quantity: r.quantity })),
+      poComplete,
+    },
   });
   await publish({
     template: "grnIssued",
