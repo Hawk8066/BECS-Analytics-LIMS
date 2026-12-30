@@ -127,7 +127,7 @@ export async function adminSaveRecord(
         action: "CREATE",
         entityType: model.name,
         entityId: String(created[model.idField]),
-        after: toPlain(created) as object,
+        after: redact(model, created),
         ...scopeOf(created),
       });
     }

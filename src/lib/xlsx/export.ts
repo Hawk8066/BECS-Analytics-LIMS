@@ -5,7 +5,12 @@ import "server-only";
  * importer matches columns against — so an exported file is a valid import
  * file, and a blank template lists exactly the columns the importer expects.
  */
-import { delegateFor, type AdminField, type AdminModel } from "@/lib/admin/registry";
+import {
+  delegateFor,
+  isSensitiveField,
+  type AdminField,
+  type AdminModel,
+} from "@/lib/admin/registry";
 import { isPaisaField, paisaToRupees } from "@/lib/money";
 import type { CellValue, SheetData } from "./write";
 
@@ -21,7 +26,10 @@ export type ExportScope = "importable" | "all";
 
 export function exportFields(model: AdminModel, scope: ExportScope): AdminField[] {
   if (scope === "importable") return model.fields.filter((f) => f.editable);
-  const scalars = model.fields.filter((f) => !f.isList && f.type !== "unsupported");
+  // Even "every column" never includes secrets such as User.passwordHash.
+  const scalars = model.fields.filter(
+    (f) => !f.isList && f.type !== "unsupported" && !isSensitiveField(model.name, f.name),
+  );
   const id = scalars.filter((f) => f.isId);
   return [...id, ...scalars.filter((f) => !f.isId)];
 }
