@@ -1,9 +1,9 @@
 "use server";
 
+import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
 import { canManageOutsourceBilling, canRecordPayment } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { publish } from "@/lib/feed/publish";
@@ -16,108 +16,111 @@ import { BillPaymentInput } from "@/lib/finance/payment-input";
 
 export type FormState = { error?: string; ok?: boolean };
 
+const VendorBillInput = z.object({
+  vendorId: z.string().min(1, "Select a vendor."),
+  vendorInvoiceNo: z.string().optional().transform((v) => v?.trim() || null),
+  memo: z.string().optional().transform((v) => v?.trim() || null),
+  subtotal: z
+    .string()
+    .transform(toPaisa)
+    .refine((n) => n > 0, "Amount must be greater than zero."),
+  // Clamped rather than refused, as before: 0–100.
+  taxPct: z
+    .string()
+    .optional()
+    .transform((v) => Math.min(100, Math.max(0, parseInt(v || "0", 10) || 0))),
+  poId: z.string().optional().transform((v) => v || null),
+});
 
 /**
  * Record a supplier's invoice — the point a purchase stops being a commitment
  * and becomes a payable. Posts Dr Purchases & Supplies (net) / Dr Input Tax /
  * Cr Accounts Payable, mirroring an outsource-lab bill.
  */
-export async function createVendorBill(
-  _prev: FormState,
-  formData: FormData,
-): Promise<FormState> {
-  const actor = await requireUser();
-  if (!canManageOutsourceBilling(actor.designation))
-    return { error: "Not permitted to record vendor bills." };
+export const createVendorBill = defineAction({
+  can: canManageOutsourceBilling,
+  denied: "Not permitted to record vendor bills.",
+  schema: VendorBillInput,
+  handler: async ({ actor, input }) => {
+    const { vendorId, vendorInvoiceNo, memo, taxPct, poId } = input;
+    const net = input.subtotal;
+    const tax = Math.round((net * taxPct) / 100);
+    const amount = net + tax;
 
-  const vendorId = String(formData.get("vendorId") || "");
-  if (!vendorId) return { error: "Select a vendor." };
-  const vendorInvoiceNo = String(formData.get("vendorInvoiceNo") || "").trim() || null;
-  const memo = String(formData.get("memo") || "").trim() || null;
+    // A PO is optional (petty purchases have none) but must belong to the chosen
+    // vendor when given, so a bill can't be filed against someone else's order.
+    if (poId) {
+      const po = await prisma.purchaseOrder.findUnique({
+        where: { id: poId },
+        select: { vendorId: true },
+      });
+      if (!po) return { error: "Purchase order not found." };
+      if (po.vendorId !== vendorId)
+        return { error: "That purchase order belongs to a different vendor." };
+    }
 
-  const net = toPaisa(String(formData.get("subtotal") || "0"));
-  if (net <= 0) return { error: "Amount must be greater than zero." };
-  const taxPct = Math.min(
-    100,
-    Math.max(0, parseInt(String(formData.get("taxPct") || "0"), 10) || 0),
-  );
-  const tax = Math.round((net * taxPct) / 100);
-  const amount = net + tax;
-
-  // A PO is optional (petty purchases have none) but must belong to the chosen
-  // vendor when given, so a bill can't be filed against someone else's order.
-  const poId = String(formData.get("poId") || "") || null;
-  if (poId) {
-    const po = await prisma.purchaseOrder.findUnique({
-      where: { id: poId },
-      select: { vendorId: true },
+    const facility = await prisma.facility.findUnique({
+      where: { id: actor.facilityId },
     });
-    if (!po) return { error: "Purchase order not found." };
-    if (po.vendorId !== vendorId)
-      return { error: "That purchase order belongs to a different vendor." };
-  }
+    const year = new Date().getFullYear();
+    const { bill, billNo } = await prisma.$transaction(async (tx) => {
+      const billNo = await nextNumber({
+        key: `VBILL:${facility!.code}:${year}`,
+        prefix: `VBILL-${facility!.code}`,
+        year,
+        pad: 5,
+      }, tx);
 
-  const facility = await prisma.facility.findUnique({
-    where: { id: actor.facilityId },
-  });
-  const year = new Date().getFullYear();
-  const { bill, billNo } = await prisma.$transaction(async (tx) => {
-    const billNo = await nextNumber({
-      key: `VBILL:${facility!.code}:${year}`,
-      prefix: `VBILL-${facility!.code}`,
-      year,
-      pad: 5,
-    }, tx);
-
-    const entry = await postJournal({
-      memo: `Vendor bill ${billNo}`,
-      createdById: actor.id,
-      lines: [
-        { accountCode: "5300", debit: net }, // Purchases & Supplies (net)
-        ...(tax > 0 ? [{ accountCode: "1150", debit: tax }] : []), // Input Tax Recoverable
-        { accountCode: "2000", credit: amount }, // Accounts Payable (gross)
-      ],
-    }, tx);
-    const bill = await tx.vendorBill.create({
-      data: {
-        billNo,
-        vendorId,
-        poId,
-        vendorInvoiceNo,
-        subtotal: net,
-        taxPct,
-        amount,
-        memo,
-        journalEntryId: entry.id,
-        facilityId: actor.facilityId,
+      const entry = await postJournal({
+        memo: `Vendor bill ${billNo}`,
         createdById: actor.id,
-      },
+        lines: [
+          { accountCode: "5300", debit: net }, // Purchases & Supplies (net)
+          ...(tax > 0 ? [{ accountCode: "1150", debit: tax }] : []), // Input Tax Recoverable
+          { accountCode: "2000", credit: amount }, // Accounts Payable (gross)
+        ],
+      }, tx);
+      const bill = await tx.vendorBill.create({
+        data: {
+          billNo,
+          vendorId,
+          poId,
+          vendorInvoiceNo,
+          subtotal: net,
+          taxPct,
+          amount,
+          memo,
+          journalEntryId: entry.id,
+          facilityId: actor.facilityId,
+          createdById: actor.id,
+        },
+      });
+      return { bill, billNo };
     });
-    return { bill, billNo };
-  });
 
-  await writeAudit({
-    actorId: actor.id,
-    action: "CREATE",
-    entityType: "VendorBill",
-    entityId: bill.id,
-    after: { billNo, amount, taxPct, vendorId, poId, vendorInvoiceNo },
-    facilityId: actor.facilityId,
-  });
-  await publish({
-    template: "vendorBillRecorded",
-    params: {
-      billNo,
-      billId: bill.id,
-      amount: (amount / 100).toLocaleString("en-PK"),
-    },
-    actor,
-  });
+    await writeAudit({
+      actorId: actor.id,
+      action: "CREATE",
+      entityType: "VendorBill",
+      entityId: bill.id,
+      after: { billNo, amount, taxPct, vendorId, poId, vendorInvoiceNo },
+      facilityId: actor.facilityId,
+    });
+    await publish({
+      template: "vendorBillRecorded",
+      params: {
+        billNo,
+        billId: bill.id,
+        amount: (amount / 100).toLocaleString("en-PK"),
+      },
+      actor,
+    });
 
-  revalidatePath("/app/finance/vendor-bills");
-  revalidatePath("/app/finance");
-  redirect(`/app/finance/vendor-bills/${bill.id}`);
-}
+    revalidatePath("/app/finance/vendor-bills");
+    revalidatePath("/app/finance");
+    redirect(`/app/finance/vendor-bills/${bill.id}`);
+  },
+});
 
 /** Pay a vendor against a bill: posts Dr Accounts Payable / Cr Bank. */
 export const recordVendorPayment = defineAction({

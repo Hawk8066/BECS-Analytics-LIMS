@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canApprovePayroll, canManagePayroll } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { publish } from "@/lib/feed/publish";
@@ -21,7 +21,7 @@ function toInt(x: FormDataEntryValue | null): number {
 
 // Accountant sets/updates an employee's salary structure (PKR inputs).
 export async function setSalaryStructure(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManagePayroll(actor.designation))
     throw new Error("Not permitted to set salary structures.");
 
@@ -53,7 +53,7 @@ export async function setSalaryStructure(formData: FormData): Promise<void> {
 
 // Prepare a monthly payroll run (DRAFT) computing each item from its structure.
 export async function createPayrollRun(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManagePayroll(actor.designation))
     throw new Error("Not permitted to prepare payroll.");
 
@@ -114,7 +114,7 @@ export async function createPayrollRun(formData: FormData): Promise<void> {
 
 // COO approves the run; posts Dr Payroll Expense / Cr Bank (net) + AP (deductions).
 export async function approvePayrollRun(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canApprovePayroll(actor.designation))
     throw new Error("Only the COO can approve payroll.");
 

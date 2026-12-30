@@ -4,7 +4,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canApproveFunction, canManageFunctions } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 
@@ -28,7 +28,7 @@ export async function createFunction(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageFunctions(actor.designation))
     return { error: "Only the OM or COO can create functions." };
 
@@ -95,7 +95,7 @@ export async function createFunction(
 
 // COO approves an OM-created function.
 export async function approveFunction(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canApproveFunction(actor.designation))
     throw new Error("Only the COO can approve functions.");
 

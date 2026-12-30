@@ -5,7 +5,7 @@ import { MaterialType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canManageMaterials } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { saveFile } from "@/lib/storage";
@@ -30,7 +30,7 @@ export async function registerMaterial(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageMaterials(actor.designation))
     return { error: "Not permitted to manage materials." };
 
@@ -92,7 +92,7 @@ export async function addMaterialAttachment(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageMaterials(actor.designation))
     return { error: "Not permitted." };
 

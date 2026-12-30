@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import {
   canGeneratePO,
   canRecordQuotation,
@@ -20,7 +20,7 @@ import { formRupeesToPaisa as toPaisa } from "@/lib/money";
 // can be produced; the quotation total = Σ(rate × qty). Re-quoting a vendor
 // replaces its previous quotation.
 export async function addQuotation(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canRecordQuotation(actor.designation))
     throw new Error("Not permitted to record quotations.");
 
@@ -83,7 +83,7 @@ export async function addQuotation(formData: FormData): Promise<void> {
 // winner_<lineId> = the chosen QuotationLine id (blank = undecided);
 // note_<lineId> = the justification for that award. A PR may split across vendors.
 export async function selectComparative(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canSelectQuotation(actor.designation))
     throw new Error("Only the COO can award the comparative.");
 
@@ -163,7 +163,7 @@ export async function selectComparative(formData: FormData): Promise<void> {
 // comparative award (each PO carries only that vendor's lines); for simplified-
 // only PRs, one direct PO covering all lines with a vendor + amount (BR-9).
 export async function generatePO(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canGeneratePO(actor.designation))
     throw new Error("Not permitted to generate POs.");
 

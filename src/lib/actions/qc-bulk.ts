@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canAdminister } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { nextCounter } from "@/lib/numbering";
@@ -25,7 +25,7 @@ export interface LotImportState {
 }
 
 async function requireAdmin() {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canAdminister(actor.designation))
     throw new Error("Forbidden: application admin access required.");
   return actor;

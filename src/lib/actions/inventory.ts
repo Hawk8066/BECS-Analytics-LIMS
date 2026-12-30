@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { InventoryCategory } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canManageStore } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 
@@ -11,7 +11,7 @@ const VALID_CATEGORIES = Object.values(InventoryCategory) as string[];
 
 // Add a stock item to a store (the main store). Store In-charge only.
 export async function addInventoryItem(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageStore(actor.designation))
     throw new Error("Only the Store In-charge can add stock.");
 
@@ -69,7 +69,7 @@ export async function addInventoryItem(formData: FormData): Promise<void> {
 // `t_<itemId>` field per item; blank clears the threshold (→ global default).
 // Store In-charge only. Updates only the items whose value actually changed.
 export async function setThresholds(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageStore(actor.designation))
     throw new Error("Only the Store In-charge can set thresholds.");
 

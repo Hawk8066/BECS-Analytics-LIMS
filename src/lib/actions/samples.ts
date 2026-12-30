@@ -4,7 +4,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canRegisterSample } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { publish } from "@/lib/feed/publish";
@@ -39,7 +39,7 @@ export async function registerSample(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canRegisterSample(actor.designation))
     return { error: "Not permitted to register samples." };
 

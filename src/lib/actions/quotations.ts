@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import type { PricePriority } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canManageQuotations } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { canMoveQuotation } from "@/lib/quotations/status";
@@ -18,7 +18,7 @@ export async function createQuotation(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageQuotations(actor.designation))
     return { error: "Not permitted to create quotations." };
 
@@ -148,7 +148,7 @@ export async function createQuotation(
 
 // Update a quotation's status (Draft → Sent → Accepted/Rejected).
 export async function setQuotationStatus(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageQuotations(actor.designation))
     throw new Error("Not permitted.");
 

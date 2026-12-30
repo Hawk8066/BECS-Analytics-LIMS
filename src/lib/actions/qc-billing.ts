@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import {
   canAdminister,
   canIssueInvoice,
@@ -24,7 +24,7 @@ import { generateMonthlyQcInvoice } from "@/lib/finance/qc-invoice";
 export async function generateMonthlyQcInvoiceNow(
   formData: FormData,
 ): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canIssueInvoice(actor.designation))
     throw new Error("Not permitted to issue invoices.");
 
@@ -79,7 +79,7 @@ export async function generateMonthlyQcInvoiceNow(
  * own facility would find it.
  */
 export async function setQcBillingClient(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canIssueInvoice(actor.designation))
     throw new Error("Not permitted to set the billing client.");
 
@@ -121,7 +121,7 @@ export async function setQcBillingClient(formData: FormData): Promise<void> {
 export async function setProductBillingParameter(
   formData: FormData,
 ): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageParameters(actor.designation))
     throw new Error("Not permitted to set billing parameters.");
 
@@ -183,7 +183,7 @@ export async function deleteProductType(
   _prev: DeleteState,
   formData: FormData,
 ): Promise<DeleteState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canAdminister(actor.designation))
     return { ran: true, error: "Only an application administrator can delete these." };
 
@@ -257,7 +257,7 @@ export async function deleteParameter(
   _prev: DeleteState,
   formData: FormData,
 ): Promise<DeleteState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canAdminister(actor.designation))
     return { ran: true, error: "Only an application administrator can delete these." };
 

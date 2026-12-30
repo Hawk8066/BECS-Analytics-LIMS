@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canEvaluateCompetence, canGrantAuthorization } from "@/lib/auth/perms";
 import { publish } from "@/lib/feed/publish";
 import { writeAudit } from "@/lib/audit/audit-log";
@@ -30,7 +30,7 @@ export async function recordCompetence(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canEvaluateCompetence(actor.designation))
     return { error: "Not permitted to evaluate competence." };
 
@@ -80,7 +80,7 @@ export async function recordCompetenceBulk(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canEvaluateCompetence(actor.designation))
     return { error: "Not permitted to evaluate competence." };
 
@@ -160,7 +160,7 @@ export async function recordCompetenceBulk(
 
 // COO grants an authorization — only if a competence record exists (SSOT §6).
 export async function grantAuthorization(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canGrantAuthorization(actor.designation))
     throw new Error("Only the COO can grant authorizations.");
 
@@ -228,7 +228,7 @@ export async function grantAuthorization(formData: FormData): Promise<void> {
 
 // COO revokes an authorization (closes the Tier-2 gate; SSOT §6).
 export async function revokeAuthorization(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canGrantAuthorization(actor.designation))
     throw new Error("Only the COO can revoke authorizations.");
 

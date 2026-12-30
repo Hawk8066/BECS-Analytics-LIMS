@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import {
   canManageProductionQc,
   canApproveLot,
@@ -63,7 +63,7 @@ export async function bookLot(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageProductionQc(actor.designation))
     return { error: "Not permitted to book production lots." };
 
@@ -152,7 +152,7 @@ export async function enterResult(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canSubmitResult(actor.designation))
     return { error: "Not permitted to submit results." };
 
@@ -215,7 +215,7 @@ export async function enterResult(
 
 // Lab Manager (re)assigns a booked lot to an analyst.
 export async function reassignLot(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageProductionQc(actor.designation))
     throw new Error("Not permitted to assign samples.");
 
@@ -242,7 +242,7 @@ export async function reassignLot(formData: FormData): Promise<void> {
 
 // Approve or reject a tested lot.
 export async function decideLot(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canApproveLot(actor.designation))
     throw new Error("Not permitted to approve lots.");
 
@@ -282,7 +282,7 @@ export async function decideLot(formData: FormData): Promise<void> {
 
 // Set a product's acceptance spec (min/max) for auto pass/fail.
 export async function setProductSpec(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageProductionQc(actor.designation))
     throw new Error("Not permitted to edit specs.");
 
@@ -327,7 +327,7 @@ export async function createProductType(
   _prev: ProductTypeFormState,
   formData: FormData,
 ): Promise<ProductTypeFormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canAdminister(actor.designation))
     return { error: "Only an application administrator can add product types." };
 

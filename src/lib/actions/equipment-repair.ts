@@ -4,7 +4,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { publish } from "@/lib/feed/publish";
 import {
   openRepairCase,
@@ -25,7 +25,7 @@ import {
 // canManageEquipment, issueGatePassFor → canIssueGatePass,
 // receiveRepairedEquipment → canReceiveRepair, inspectRepair → canInspectGoods)
 // and also enforces facility scope, throwing prose that asError() surfaces.
-// So `requireUser()` alone here is deliberate — do not add a second gate.
+// So `requireActiveUser()` alone here is deliberate — do not add a second gate.
 export type FormState = { error?: string; ok?: boolean };
 
 /** Core functions throw prose; anything else is a bug worth surfacing plainly. */
@@ -55,7 +55,7 @@ export async function requestRepair(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   const parsed = RepairSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success)
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
@@ -110,7 +110,7 @@ export async function issueGatePass(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   const parsed = GatePassSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success)
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
@@ -149,7 +149,7 @@ export async function receiveRepair(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   const parsed = ReceiveSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success)
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
@@ -182,7 +182,7 @@ export async function submitRepairInspection(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   const parsed = InspectSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success)
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
@@ -206,7 +206,7 @@ export async function returnRepairToService(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   const repairId = String(formData.get("repairId") || "");
   if (!repairId) return { error: "Missing repair." };
 
@@ -235,7 +235,7 @@ export async function cancelRepairRequest(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   const repairId = String(formData.get("repairId") || "");
   if (!repairId) return { error: "Missing repair." };
 

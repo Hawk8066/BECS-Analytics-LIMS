@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { writeAudit } from "@/lib/audit/audit-log";
 
 // Server-authoritative "today" at midnight (SSOT BR-14).
@@ -14,7 +14,7 @@ function startOfToday(): Date {
 
 // E-signed check-in (BR-20). Idempotent: re-clicking does nothing once checked in.
 export async function checkIn(): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   const date = startOfToday();
 
   const existing = await prisma.attendance.findUnique({
@@ -58,7 +58,7 @@ export async function checkIn(): Promise<void> {
 
 // E-signed check-out (BR-20). Requires a prior check-in the same day.
 export async function checkOut(): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   const date = startOfToday();
 
   const att = await prisma.attendance.findUnique({

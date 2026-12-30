@@ -13,7 +13,7 @@
  */
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canAdminister } from "@/lib/auth/perms";
 import { getModel, type AdminModel } from "@/lib/admin/registry";
 import { toPlain } from "@/lib/admin/values";
@@ -50,7 +50,7 @@ const MAX_ISSUES = 50;
 const MAX_ROWS = 5000;
 
 async function requireAdmin() {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canAdminister(actor.designation)) {
     throw new Error("Forbidden: application admin access required.");
   }

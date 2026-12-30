@@ -5,7 +5,7 @@ import { hash } from "argon2";
 import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canRegisterOutsourceLab } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { nextNumber } from "@/lib/numbering";
@@ -38,7 +38,7 @@ export async function createOutsourceLab(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canRegisterOutsourceLab(actor.designation))
     return { error: "Not permitted to register outsourced labs." };
 

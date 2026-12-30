@@ -5,7 +5,7 @@ import { hash } from "argon2";
 import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canRegisterClient } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { publish } from "@/lib/feed/publish";
@@ -42,7 +42,7 @@ export async function createClient(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canRegisterClient(actor.designation))
     return { error: "Only the Liaison Officer can register clients." };
 
@@ -146,7 +146,7 @@ export async function updateClient(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canRegisterClient(actor.designation))
     return { error: "Not permitted to edit clients." };
 
@@ -198,7 +198,7 @@ export async function createClientPortal(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canRegisterClient(actor.designation))
     return { error: "Not permitted to manage client logins." };
 
@@ -257,7 +257,7 @@ export async function createClientPortal(
 // Remove a client's portal login. Audit rows keep the event but drop the actor
 // link (nullable FK) so the user row can be deleted.
 export async function deleteClientPortal(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canRegisterClient(actor.designation))
     throw new Error("Not permitted to manage client logins.");
 

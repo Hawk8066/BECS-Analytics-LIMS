@@ -4,7 +4,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import type { PriceChangeSource, PricePriority } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canManageParameters, canApproveParameter } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { rupeesToPaisa } from "@/lib/money";
@@ -41,7 +41,7 @@ export async function createParameter(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageParameters(actor.designation))
     return { error: "Not permitted to add parameters." };
 
@@ -131,7 +131,7 @@ export async function setParametersPrice(input: {
   /** PKR rupees as typed; "" clears that rate. */
   price: string;
 }): Promise<PriceResult> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageParameters(actor.designation))
     return { ok: false, error: "Not permitted to set prices." };
 
@@ -216,7 +216,7 @@ export async function setParameterPrice(input: {
 export async function getParameterPriceHistory(
   parameterId: string,
 ): Promise<PriceHistoryEntry[]> {
-  await requireUser(); // anyone who can open the Prices tab may read the trail
+  await requireActiveUser(); // anyone who can open the Prices tab may read the trail
 
   const rows = await prisma.parameterPriceHistory.findMany({
     where: { parameterId },
@@ -249,7 +249,7 @@ export async function createPackage(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageParameters(actor.designation))
     return { error: "Not permitted to create packages." };
 
@@ -320,7 +320,7 @@ export async function createPackage(
 // the dated trail exactly as parameter prices do. Priced as one bundle, not
 // per sector.
 export async function updatePackagePrice(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageParameters(actor.designation))
     throw new Error("Not permitted to set prices.");
 
@@ -363,7 +363,7 @@ export async function updatePackagePrice(formData: FormData): Promise<void> {
 export async function getPackagePriceHistory(
   packageId: string,
 ): Promise<PriceHistoryEntry[]> {
-  await requireUser();
+  await requireActiveUser();
 
   const rows = await prisma.packagePriceHistory.findMany({
     where: { packageId },
@@ -393,7 +393,7 @@ export async function getPackagePriceHistory(
 
 // Delete a package (and its parameter links + sector prices, via cascade).
 export async function deletePackage(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageParameters(actor.designation))
     throw new Error("Not permitted to delete packages.");
 
@@ -416,7 +416,7 @@ export async function deletePackage(formData: FormData): Promise<void> {
  * per row is not a workable gate. Each approval is still audited individually.
  */
 export async function approveAllParameters(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canApproveParameter(actor.designation))
     throw new Error("Only the COO can approve parameters.");
 
@@ -445,7 +445,7 @@ export async function approveAllParameters(formData: FormData): Promise<void> {
 
 // COO approves a proposed parameter (makes it selectable for samples).
 export async function approveParameter(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canApproveParameter(actor.designation))
     throw new Error("Only the COO can approve parameters.");
 

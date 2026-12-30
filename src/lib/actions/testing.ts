@@ -3,7 +3,7 @@
 import { createHash } from "crypto";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import {
   canApproveSample,
   canCoordinateTesting,
@@ -25,7 +25,7 @@ export async function assignParameters(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canCoordinateTesting(actor.designation))
     return { error: "Not permitted to assign samples." };
 
@@ -187,7 +187,7 @@ export async function enterResult(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   const sampleParameterId = String(formData.get("sampleParameterId"));
   const resultValue = String(formData.get("resultValue") || "").trim();
   const calculations = String(formData.get("calculations") || "").trim();
@@ -257,7 +257,7 @@ export async function enterOutsourcedResult(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (actor.designation !== "OUTSOURCE_LAB" || !actor.outsourceLabId)
     return { error: "Only an outsource-lab representative can enter this result." };
 
@@ -311,7 +311,7 @@ export async function enterOutsourcedResult(
 
 // Coordinator verifies results (segregation of duty: must differ from analyst, BR-4).
 export async function verifySample(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canCoordinateTesting(actor.designation))
     throw new Error("Not permitted to verify.");
 
@@ -362,7 +362,7 @@ export async function verifySample(formData: FormData): Promise<void> {
 
 // COO approves and generates the hash-sealed final report; decode is unlocked.
 export async function approveSample(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canApproveSample(actor.designation))
     throw new Error("Only the COO can approve.");
 

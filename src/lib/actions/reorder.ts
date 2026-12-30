@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { publish } from "@/lib/feed/publish";
 
@@ -10,7 +10,7 @@ import { publish } from "@/lib/feed/publish";
 // store to a destination store, one IssueRequest per line. Reads a shared
 // `toStoreId` plus parallel `description[]` / `quantity[]` for the ticked items.
 export async function requestIssues(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
 
   const toStoreId = String(formData.get("toStoreId") || "");
   if (!toStoreId) throw new Error("Select a destination store.");
@@ -70,7 +70,7 @@ export async function requestIssues(formData: FormData): Promise<void> {
 // The chain's transfer arm: a sub-store is short of an item the main store still
 // holds — request the shortfall from the main store (an ordinary issue request).
 export async function requestFromMain(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
 
   const toStoreId = String(formData.get("toStoreId"));
   const description = String(formData.get("description") || "").trim();

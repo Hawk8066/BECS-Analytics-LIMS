@@ -4,7 +4,7 @@ import { ItemCategory } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canApprovePR, canVerifyPR } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { createPRFromLines, type PRLineInput } from "@/lib/procurement/create-pr";
@@ -20,7 +20,7 @@ export async function createPR(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
 
   const descriptions = formData.getAll("description").map(String);
   const specifications = formData.getAll("specification").map(String);
@@ -75,7 +75,7 @@ export async function createPR(
 
 // OM @ Lahore / Lab Manager @ RYK verifies (D18).
 export async function verifyPR(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canVerifyPR(actor.designation))
     throw new Error("Not permitted to verify PRs.");
 
@@ -110,7 +110,7 @@ export async function verifyPR(formData: FormData): Promise<void> {
 
 // COO approves (SSOT §5, BR-1).
 export async function approvePR(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canApprovePR(actor.designation))
     throw new Error("Only the COO can approve PRs.");
 
@@ -153,7 +153,7 @@ export async function approvePR(formData: FormData): Promise<void> {
 
 // Verifier or COO rejects.
 export async function rejectPR(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canVerifyPR(actor.designation))
     throw new Error("Not permitted to reject PRs.");
 

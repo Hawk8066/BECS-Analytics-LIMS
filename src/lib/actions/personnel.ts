@@ -6,7 +6,7 @@ import { Designation, Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireUser, requireActiveUser } from "@/lib/auth/current-user";
 import {
   canApproveProfile,
   canDeactivateUser,
@@ -67,7 +67,7 @@ export async function createPersonnelShell(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManagePersonnel(actor.designation))
     return { error: "Only the OM or COO can create personnel." };
 
@@ -224,7 +224,7 @@ export async function updatePersonnelProfile(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
 
   const parsed = EditProfileSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success)
@@ -285,7 +285,7 @@ export async function updatePersonnelProfile(
 
 // Resolve the editable profile for a user, enforcing the edit permission.
 async function authorizeProfileEdit(userId: string) {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (actor.id !== userId && !isAdmin(actor.designation))
     return { error: "Only the profile owner can edit this profile." as string };
   const profile = await prisma.personnelProfile.findUnique({
@@ -621,7 +621,7 @@ export async function uploadEducationFile(
   });
   if (!entry) return { error: "Education entry not found." };
 
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (actor.id !== entry.profile.userId && !isAdmin(actor.designation))
     return { error: "Only the profile owner can edit this profile." };
 
@@ -672,7 +672,7 @@ export async function uploadEducationFile(
 // COO approves a profile, activating the account (SSOT §5, BR-1). Records a
 // signature (meaning: approved) and an audit entry.
 export async function approveProfile(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canApproveProfile(actor.designation))
     throw new Error("Only the COO can approve profiles.");
 
@@ -738,7 +738,7 @@ export async function approveProfile(formData: FormData): Promise<void> {
  * next page load, and `src/auth.ts` refuses a fresh sign-in.
  */
 export async function setUserActive(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canDeactivateUser(actor.designation))
     throw new Error("Not permitted to change account status.");
 

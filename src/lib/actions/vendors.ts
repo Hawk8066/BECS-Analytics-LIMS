@@ -5,7 +5,7 @@ import { hash } from "argon2";
 import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canRegisterVendor } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { publish } from "@/lib/feed/publish";
@@ -35,7 +35,7 @@ export async function createVendor(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canRegisterVendor(actor.designation))
     return { error: "Only the Accountant can register vendors." };
 
@@ -118,7 +118,7 @@ export async function updateVendor(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canRegisterVendor(actor.designation))
     return { error: "Not permitted to edit vendors." };
 
@@ -164,7 +164,7 @@ export async function createVendorPortal(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canRegisterVendor(actor.designation))
     return { error: "Not permitted to manage vendor logins." };
 
@@ -222,7 +222,7 @@ export async function createVendorPortal(
 // Remove a vendor's portal login. Audit rows keep the event but drop the actor
 // link (nullable FK) so the user row can be deleted.
 export async function deleteVendorPortal(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canRegisterVendor(actor.designation))
     throw new Error("Not permitted to manage vendor logins.");
 

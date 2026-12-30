@@ -8,7 +8,7 @@ import {
   type ReceiptStatus,
 } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import {
   canInspectGoods,
   canManageStore,
@@ -51,7 +51,7 @@ export async function markReceived(
   _prev: DeliveryState,
   formData: FormData,
 ): Promise<DeliveryState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canMarkReceived(actor.designation))
     return { error: "Not permitted to receive goods." };
 
@@ -108,7 +108,7 @@ export async function markReceived(
 // Inspection Checklist (BECS/FF/606/09): records the per-section checks and an
 // accept/reject decision that sets the receipt status (BR-11).
 export async function submitInspection(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canInspectGoods(actor.designation))
     throw new Error("Not permitted to inspect goods.");
 
@@ -201,7 +201,7 @@ export async function submitInspection(formData: FormData): Promise<void> {
 // Store In-charge issues the GRN for an accepted delivery; goods enter the main
 // store (BR-11). Credits stock for each PR line.
 export async function issueGRN(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageStore(actor.designation))
     throw new Error("Only the Store In-charge can issue GRNs.");
 
@@ -329,7 +329,7 @@ export async function issueGRN(formData: FormData): Promise<void> {
 
 // Any employee requests stock be moved from the main store to a sub-store (BR-10).
 export async function requestIssue(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   const toStoreId = String(formData.get("toStoreId"));
   const description = String(formData.get("description") || "").trim();
   const quantity = parseInt(String(formData.get("quantity") || "0"), 10) || 0;
@@ -362,7 +362,7 @@ export async function requestIssue(formData: FormData): Promise<void> {
 
 // Store In-charge approves/rejects an issue request; approval moves the stock.
 export async function decideIssue(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageStore(actor.designation))
     throw new Error("Only the Store In-charge can decide issue requests.");
 

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { Designation } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canAdminister } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import {
@@ -18,7 +18,7 @@ import { invalidateCapabilities } from "@/lib/auth/capability-store";
 // default is stored as no row at all, so "unchanged" always means "default" and
 // a later change to a default automatically propagates.
 export async function saveCapabilityMatrix(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canAdminister(actor.designation))
     throw new Error("Only the application admin can change role assignments.");
 
@@ -71,7 +71,7 @@ export async function saveCapabilityMatrix(formData: FormData): Promise<void> {
 
 /** Clear every override — the whole matrix reverts to the built-in defaults. */
 export async function resetCapabilityMatrix(): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canAdminister(actor.designation))
     throw new Error("Only the application admin can change role assignments.");
 

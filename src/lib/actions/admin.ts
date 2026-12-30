@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { hash } from "argon2";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canAdminister } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import {
@@ -17,7 +17,7 @@ import { coerce, CoerceError, toPlain } from "@/lib/admin/values";
 export type FormState = { error?: string; ok?: boolean };
 
 async function requireAdmin() {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canAdminister(actor.designation)) {
     throw new Error("Forbidden: application admin access required.");
   }

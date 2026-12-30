@@ -4,7 +4,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canIssueInvoice, canRecordPayment } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 import { publish } from "@/lib/feed/publish";
@@ -19,95 +19,91 @@ export type FormState = { error?: string; ok?: boolean };
 
 const InvoiceSchema = z.object({
   clientId: z.string().min(1, "Select a client"),
-  amount: z.string(),
+  amount: z
+    .string()
+    .transform(toPaisa)
+    .refine((n) => n > 0, "Amount must be greater than zero."),
   memo: z.string().optional(),
 });
 
 // Issue a client invoice: posts Dr Accounts Receivable / Cr Sales Revenue.
-export async function issueInvoice(
-  _prev: FormState,
-  formData: FormData,
-): Promise<FormState> {
-  const actor = await requireUser();
-  if (!canIssueInvoice(actor.designation))
-    return { error: "Not permitted to issue invoices." };
+export const issueInvoice = defineAction({
+  can: canIssueInvoice,
+  denied: "Not permitted to issue invoices.",
+  schema: InvoiceSchema,
+  handler: async ({ actor, input: d }) => {
+    const amount = d.amount;
 
-  const parsed = InvoiceSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success)
-    return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
-  const d = parsed.data;
-  const amount = toPaisa(d.amount);
-  if (amount <= 0) return { error: "Amount must be greater than zero." };
-
-  const facility = await prisma.facility.findUnique({
-    where: { id: actor.facilityId },
-  });
-  const year = new Date().getFullYear();
-  // Number, ledger entry and invoice in one transaction: all or nothing.
-  const invoice = await prisma.$transaction(async (tx) => {
-    const invoiceNo = await nextNumber(
-      {
-        key: `INV:${facility!.code}:${year}`,
-        prefix: `INV-${facility!.code}`,
-        year,
-        pad: 5,
-      },
-      tx,
-    );
-    const entry = await postJournal(
-      {
-        memo: `Invoice ${invoiceNo}`,
-        createdById: actor.id,
-        lines: [
-          { accountCode: "1100", debit: amount }, // Accounts Receivable
-          { accountCode: "4000", credit: amount }, // Sales Revenue
-        ],
-      },
-      tx,
-    );
-    return tx.invoice.create({
-      data: {
-        invoiceNo,
-        clientId: d.clientId,
-        amount,
-        memo: d.memo || null,
-        issuedById: actor.id,
-        journalEntryId: entry.id,
-        facilityId: actor.facilityId,
-      },
+    const facility = await prisma.facility.findUnique({
+      where: { id: actor.facilityId },
     });
-  });
-  const invoiceNo = invoice.invoiceNo;
+    const year = new Date().getFullYear();
+    // Number, ledger entry and invoice in one transaction: all or nothing.
+    const invoice = await prisma.$transaction(async (tx) => {
+      const invoiceNo = await nextNumber(
+        {
+          key: `INV:${facility!.code}:${year}`,
+          prefix: `INV-${facility!.code}`,
+          year,
+          pad: 5,
+        },
+        tx,
+      );
+      const entry = await postJournal(
+        {
+          memo: `Invoice ${invoiceNo}`,
+          createdById: actor.id,
+          lines: [
+            { accountCode: "1100", debit: amount }, // Accounts Receivable
+            { accountCode: "4000", credit: amount }, // Sales Revenue
+          ],
+        },
+        tx,
+      );
+      return tx.invoice.create({
+        data: {
+          invoiceNo,
+          clientId: d.clientId,
+          amount,
+          memo: d.memo || null,
+          issuedById: actor.id,
+          journalEntryId: entry.id,
+          facilityId: actor.facilityId,
+        },
+      });
+    });
+    const invoiceNo = invoice.invoiceNo;
 
-  await writeAudit({
-    actorId: actor.id,
-    action: "CREATE",
-    entityType: "Invoice",
-    entityId: invoice.id,
-    after: { invoiceNo, amount },
-    facilityId: actor.facilityId,
-  });
-  // Before any redirect() below — redirect throws, so nothing after it runs.
-  await publish({
-    template: "invoiceIssued",
-    params: {
-      invoiceNo,
-      invoiceId: invoice.id,
-      amount: (amount / 100).toLocaleString("en-PK"),
-    },
-    actor,
-  });
+    await writeAudit({
+      actorId: actor.id,
+      action: "CREATE",
+      entityType: "Invoice",
+      entityId: invoice.id,
+      after: { invoiceNo, amount },
+      facilityId: actor.facilityId,
+    });
+    // Before any redirect() below — redirect throws, so nothing after it runs.
+    await publish({
+      template: "invoiceIssued",
+      params: {
+        invoiceNo,
+        invoiceId: invoice.id,
+        amount: (amount / 100).toLocaleString("en-PK"),
+      },
+      actor,
+    });
 
-  revalidatePath("/app/finance/invoices");
-  redirect(`/app/finance/invoices/${invoice.id}`);
-}
+    revalidatePath("/app/finance/invoices");
+    redirect(`/app/finance/invoices/${invoice.id}`);
+  },
+});
 
 // Issue an invoice for an accepted quotation — bills the quote's client for its
 // net (post-discount) total and links the two, so testing work is invoiced from
 // the Samples & Testing side without re-typing the amount. Same GL posting as a
 // manual invoice. Idempotent: a quote already invoiced jumps to that invoice.
 export async function issueInvoiceForQuotation(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canIssueInvoice(actor.designation))
     throw new Error("Not permitted to issue invoices.");
 

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import {
   canSetOutsourcePrice,
   canManageOutsourceBilling,
@@ -24,7 +24,7 @@ export type FormState = { error?: string; ok?: boolean };
 // Set what an outsource lab charges us for one parameter (PKR paisa). Blank
 // clears the price. Set by lab coordinators + finance. Void form action.
 export async function setOutsourceLabPrice(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canSetOutsourcePrice(actor.designation))
     throw new Error("Not permitted to set outsource prices.");
 
@@ -53,7 +53,7 @@ export async function setOutsourceLabPrice(formData: FormData): Promise<void> {
 // Record a bill from an outsource lab for the tests we subcontracted to it.
 // Posts Dr Operating Expenses (net) / Dr Input Tax (if any) / Cr Accounts Payable.
 export async function createOutsourceBill(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageOutsourceBilling(actor.designation))
     throw new Error("Not permitted to record outsource bills.");
 

@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requireActiveUser } from "@/lib/auth/current-user";
 import { canManageStandards } from "@/lib/auth/perms";
 import { writeAudit } from "@/lib/audit/audit-log";
 
@@ -30,7 +30,7 @@ export async function createStandard(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageStandards(actor.designation))
     return { error: "Not permitted to manage standards." };
 
@@ -87,7 +87,7 @@ export async function createStandard(
 
 // Add or update one parameter's limit on a standard (blank min & max removes it).
 export async function setStandardLimit(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageStandards(actor.designation))
     throw new Error("Not permitted to manage standards.");
 
@@ -119,7 +119,7 @@ export async function setStandardLimit(formData: FormData): Promise<void> {
 
 // Remove one parameter's limit from a standard.
 export async function removeStandardLimit(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageStandards(actor.designation))
     throw new Error("Not permitted to manage standards.");
 
@@ -139,7 +139,7 @@ export async function removeStandardLimit(formData: FormData): Promise<void> {
 
 // Delete a standard (and its limits, via cascade). Blocked if in use by a sample.
 export async function deleteStandard(formData: FormData): Promise<void> {
-  const actor = await requireUser();
+  const actor = await requireActiveUser();
   if (!canManageStandards(actor.designation))
     throw new Error("Not permitted to manage standards.");
 
