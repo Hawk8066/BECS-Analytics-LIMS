@@ -12,6 +12,16 @@
  */
 import { CoerceError } from "@/lib/admin/values";
 
+/**
+ * Rupees typed into a form ("1250.50") to paisa (125050). Anything that isn't a
+ * finite number becomes 0, which every caller treats as "no amount". (The
+ * Excel importer uses the stricter `rupeesToPaisa` below, which refuses junk.)
+ */
+export function formRupeesToPaisa(pkr: string): number {
+  const n = parseFloat(pkr);
+  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+}
+
 /** Prisma model -> fields holding PKR paisa. Kept in step with schema.prisma. */
 export const PAISA_FIELDS: Record<string, readonly string[]> = {
   Expense: ["amount"],

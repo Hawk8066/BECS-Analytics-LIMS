@@ -13,13 +13,13 @@ import { writeAudit } from "@/lib/audit/audit-log";
 import { publish } from "@/lib/feed/publish";
 import { nextNumber } from "@/lib/numbering";
 import { postJournal } from "@/lib/finance/posting";
+import { recordDocumentPayment } from "@/lib/finance/payments";
+import { formRupeesToPaisa as toPaisa } from "@/lib/money";
+import { defineAction } from "@/lib/actions/define-action";
+import { BillPaymentInput } from "@/lib/finance/payment-input";
 
 export type FormState = { error?: string; ok?: boolean };
 
-function toPaisa(pkr: string): number {
-  const n = parseFloat(pkr);
-  return Number.isFinite(n) ? Math.round(n * 100) : 0;
-}
 
 // Set what an outsource lab charges us for one parameter (PKR paisa). Blank
 // clears the price. Set by lab coordinators + finance. Void form action.
@@ -120,16 +120,13 @@ export async function createOutsourceBill(formData: FormData): Promise<void> {
 
   const facility = await prisma.facility.findUnique({ where: { id: actor.facilityId } });
   const year = new Date().getFullYear();
-  const billNo = await nextNumber({
-    key: `OBILL:${facility!.code}:${year}`,
-    prefix: `OBILL-${facility!.code}`,
-    year,
-    pad: 5,
-  });
-
-  // Create the bill + lock the tests atomically; post the GL only after the lock
-  // succeeds, so a lost double-bill race leaves no orphan journal entry.
-  const bill = await prisma.$transaction(async (tx) => {
+  // Number, bill, test lock and ledger entry in one transaction: a lost
+  // double-bill race rolls everything back, including the number and the entry.
+  const { bill, billNo } = await prisma.$transaction(async (tx) => {
+    const billNo = await nextNumber(
+      { key: `OBILL:${facility!.code}:${year}`, prefix: `OBILL-${facility!.code}`, year, pad: 5 },
+      tx,
+    );
     const b = await tx.outsourceBill.create({
       data: {
         billNo,
@@ -149,21 +146,23 @@ export async function createOutsourceBill(formData: FormData): Promise<void> {
     });
     if (locked.count !== selected.length)
       throw new Error("A selected test was billed by someone else — please retry.");
-    return b;
-  });
-
-  const entry = await postJournal({
-    memo: `Outsource bill ${billNo}`,
-    createdById: actor.id,
-    lines: [
-      { accountCode: "5000", debit: net }, // Operating Expenses (net)
-      ...(tax > 0 ? [{ accountCode: "1150", debit: tax }] : []), // Input Tax Recoverable
-      { accountCode: "2000", credit: amount }, // Accounts Payable (gross)
-    ],
-  });
-  await prisma.outsourceBill.update({
-    where: { id: bill.id },
-    data: { journalEntryId: entry.id },
+    const entry = await postJournal(
+      {
+        memo: `Outsource bill ${billNo}`,
+        createdById: actor.id,
+        lines: [
+          { accountCode: "5000", debit: net }, // Operating Expenses (net)
+          ...(tax > 0 ? [{ accountCode: "1150", debit: tax }] : []), // Input Tax Recoverable
+          { accountCode: "2000", credit: amount }, // Accounts Payable (gross)
+        ],
+      },
+      tx,
+    );
+    const bill = await tx.outsourceBill.update({
+      where: { id: b.id },
+      data: { journalEntryId: entry.id },
+    });
+    return { bill, billNo };
   });
 
   await writeAudit({
@@ -190,66 +189,44 @@ export async function createOutsourceBill(formData: FormData): Promise<void> {
 }
 
 // Record a payment to an outsource lab: posts Dr Accounts Payable / Cr Bank.
-export async function recordOutsourcePayment(
-  _prev: FormState,
-  formData: FormData,
-): Promise<FormState> {
-  const actor = await requireUser();
-  if (!canRecordPayment(actor.designation))
-    return { error: "Not permitted to record payments." };
+export const recordOutsourcePayment = defineAction({
+  can: canRecordPayment,
+  denied: "Not permitted to record payments.",
+  schema: BillPaymentInput,
+  handler: async ({ actor, input }) => {
+    const { billId, amount, method } = input;
+    // Lock, balance check, ledger entry, payment and status: one transaction.
+    const result = await recordDocumentPayment({
+      kind: "outsource",
+      docId: billId,
+      amount,
+      method,
+      actorId: actor.id,
+    });
+    if (!result.ok) return { error: result.error };
+    const bill = { facilityId: result.facilityId ?? undefined, docNo: result.docNo };
 
-  const billId = String(formData.get("billId"));
-  const amount = toPaisa(String(formData.get("amount") || "0"));
-  const method = String(formData.get("method") || "") || null;
-  if (amount <= 0) return { error: "Amount must be greater than zero." };
 
-  const bill = await prisma.outsourceBill.findUnique({
-    where: { id: billId },
-    include: { payments: true },
-  });
-  if (!bill) return { error: "Bill not found." };
+    await writeAudit({
+      actorId: actor.id,
+      action: "CREATE",
+      entityType: "OutsourcePayment",
+      entityId: billId,
+      after: { amount },
+      facilityId: bill.facilityId,
+    });
+    await publish({
+      template: "outsourcePaymentRecorded",
+      params: {
+        billNo: bill.docNo,
+        billId,
+        amount: (amount / 100).toLocaleString("en-PK"),
+      },
+      actor,
+      facilityId: bill.facilityId,
+    });
 
-  const alreadyPaid = bill.payments.reduce((s, p) => s + p.amount, 0);
-  if (alreadyPaid + amount > bill.amount)
-    return { error: "That is more than the outstanding balance on this bill." };
-
-  const entry = await postJournal({
-    memo: `Payment for ${bill.billNo}`,
-    createdById: actor.id,
-    lines: [
-      { accountCode: "2000", debit: amount }, // Accounts Payable
-      { accountCode: "1010", credit: amount }, // Bank
-    ],
-  });
-  await prisma.outsourcePayment.create({
-    data: { billId, amount, method, paidById: actor.id, journalEntryId: entry.id },
-  });
-
-  const paid = alreadyPaid + amount;
-  await prisma.outsourceBill.update({
-    where: { id: billId },
-    data: { status: paid >= bill.amount ? "PAID" : "PARTIAL" },
-  });
-
-  await writeAudit({
-    actorId: actor.id,
-    action: "CREATE",
-    entityType: "OutsourcePayment",
-    entityId: billId,
-    after: { amount },
-    facilityId: bill.facilityId,
-  });
-  await publish({
-    template: "outsourcePaymentRecorded",
-    params: {
-      billNo: bill.billNo,
-      billId,
-      amount: (amount / 100).toLocaleString("en-PK"),
-    },
-    actor,
-    facilityId: bill.facilityId,
-  });
-
-  revalidatePath(`/app/finance/outsource-bills/${billId}`);
-  return { ok: true };
-}
+    revalidatePath(`/app/finance/outsource-bills/${billId}`);
+    return { ok: true };
+  },
+});

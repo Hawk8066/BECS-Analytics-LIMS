@@ -12,11 +12,8 @@ import {
 import { writeAudit } from "@/lib/audit/audit-log";
 import { publish } from "@/lib/feed/publish";
 import { nextNumber } from "@/lib/numbering";
+import { formRupeesToPaisa as toPaisa } from "@/lib/money";
 
-function toPaisa(pkr: string): number {
-  const n = parseFloat(pkr);
-  return Number.isFinite(n) ? Math.round(n * 100) : 0;
-}
 
 // Purchase Officer records a vendor quotation against an APPROVED PR (full path).
 // Rates are entered per PR line (rate_<lineId> / spec_<lineId>) so the comparative

@@ -10,13 +10,10 @@ import { nextNumber } from "@/lib/numbering";
 import { postJournal } from "@/lib/finance/posting";
 import { expenseAccountFor, sourceAccountFor } from "@/lib/finance/accounts";
 import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABELS } from "@/lib/labels";
+import { formRupeesToPaisa as toPaisa } from "@/lib/money";
 
 export type FormState = { error?: string; ok?: boolean };
 
-function toPaisa(pkr: string): number {
-  const n = parseFloat(pkr);
-  return Number.isFinite(n) ? Math.round(n * 100) : 0;
-}
 
 /**
  * Record a running cost that is paid outright — a utility bill, rent, fuel.
@@ -51,34 +48,37 @@ export async function recordExpense(
     where: { id: actor.facilityId },
   });
   const year = new Date().getFullYear();
-  const expenseNo = await nextNumber({
-    key: `EXP:${facility!.code}:${year}`,
-    prefix: `EXP-${facility!.code}`,
-    year,
-    pad: 5,
-  });
+  const { expense, expenseNo } = await prisma.$transaction(async (tx) => {
+    const expenseNo = await nextNumber({
+      key: `EXP:${facility!.code}:${year}`,
+      prefix: `EXP-${facility!.code}`,
+      year,
+      pad: 5,
+    }, tx);
 
-  const entry = await postJournal({
-    memo: `${expenseNo} — ${payee ?? EXPENSE_CATEGORY_LABELS[category]}`,
-    createdById: actor.id,
-    lines: [
-      { accountCode: expenseAccountFor(category), debit: amount },
-      { accountCode: sourceAccountFor(paidFrom), credit: amount },
-    ],
-  });
-  const expense = await prisma.expense.create({
-    data: {
-      expenseNo,
-      category,
-      payee,
-      memo,
-      amount,
-      paidFrom,
-      spentAt,
-      journalEntryId: entry.id,
-      facilityId: actor.facilityId,
+    const entry = await postJournal({
+      memo: `${expenseNo} — ${payee ?? EXPENSE_CATEGORY_LABELS[category]}`,
       createdById: actor.id,
-    },
+      lines: [
+        { accountCode: expenseAccountFor(category), debit: amount },
+        { accountCode: sourceAccountFor(paidFrom), credit: amount },
+      ],
+    }, tx);
+    const expense = await tx.expense.create({
+      data: {
+        expenseNo,
+        category,
+        payee,
+        memo,
+        amount,
+        paidFrom,
+        spentAt,
+        journalEntryId: entry.id,
+        facilityId: actor.facilityId,
+        createdById: actor.id,
+      },
+    });
+    return { expense, expenseNo };
   });
 
   await writeAudit({

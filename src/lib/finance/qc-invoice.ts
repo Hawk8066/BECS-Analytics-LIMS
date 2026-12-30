@@ -272,10 +272,8 @@ export async function generateMonthlyQcInvoice(opts: {
 
   const amount = billable.reduce((s, b) => s + b.price, 0);
 
-  // Invoice first, journal second — the reverse of an ad-hoc invoice. A failure
-  // between the two leaves an invoice with no journal entry (visible, and fixed
-  // by posting again) rather than a journal entry pointing at an invoice that
-  // does not exist, which an append-only ledger can only undo by reversal.
+  // Invoice, lot claim and journal entry commit together: there is never an
+  // invoice without its entry, nor an entry for an invoice that rolled back.
   let invoiceId: string;
   try {
     invoiceId = await prisma.$transaction(async (tx) => {
@@ -310,6 +308,22 @@ export async function generateMonthlyQcInvoice(opts: {
       if (claimed.count !== billable.length)
         throw new Error("Lots were billed concurrently; retry.");
 
+      const entry = await postJournal(
+        {
+          memo: `Invoice ${invoiceNo}`,
+          createdById: actorId,
+          lines: [
+            { accountCode: "1100", debit: amount }, // Accounts Receivable
+            { accountCode: "4000", credit: amount }, // Sales Revenue
+          ],
+        },
+        tx,
+      );
+      await tx.invoice.update({
+        where: { id: invoice.id },
+        data: { journalEntryId: entry.id },
+      });
+
       return invoice.id;
     });
   } catch (e) {
@@ -332,19 +346,6 @@ export async function generateMonthlyQcInvoice(opts: {
     }
     throw e;
   }
-
-  const entry = await postJournal({
-    memo: `Invoice ${invoiceNo}`,
-    createdById: actorId,
-    lines: [
-      { accountCode: "1100", debit: amount }, // Accounts Receivable
-      { accountCode: "4000", credit: amount }, // Sales Revenue
-    ],
-  });
-  await prisma.invoice.update({
-    where: { id: invoiceId },
-    data: { journalEntryId: entry.id },
-  });
 
   return {
     status: "CREATED",
