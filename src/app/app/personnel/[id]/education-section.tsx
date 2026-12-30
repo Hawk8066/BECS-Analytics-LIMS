@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useState } from "react";
 import {
   saveEducation,
   uploadEducationFile,
@@ -90,13 +90,16 @@ export function EducationSection({
   const [editing, setEditing] = useState(false);
   const [rows, setRows] = useState<EducationRow[]>(toRows(entries));
   const [state, formAction, pending] = useActionState<FormState, FormData>(
-    saveEducation,
+    // Close the editor once the server confirms the save. Done here, where the
+    // result arrives, rather than in an effect that watches it.
+    async (prev, formData) => {
+      const result = await saveEducation(prev, formData);
+      if (result.ok) setEditing(false);
+      return result;
+    },
     {},
   );
 
-  useEffect(() => {
-    if (state.ok) setEditing(false);
-  }, [state.ok]);
 
   const update = (i: number, patch: Partial<EducationRow>) =>
     setRows((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));

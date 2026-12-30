@@ -82,6 +82,7 @@ export async function createOutsourceLab(
         create: {
           email,
           passwordHash,
+          mustChangePassword: true, // temporary password: changed on first sign-in
           status: "ACTIVE",
           designation: "OUTSOURCE_LAB",
           facilityId: actor.facilityId,

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { pendingCount, requireOutsourceLab } from "@/lib/portal/outsource";
 import { OutsourceSidebar } from "./portal-sidebar";
@@ -29,6 +30,12 @@ export default async function OutsourceLayout({
             <div className="font-medium">{lab?.name ?? user.email}</div>
             <div className="text-xs text-muted-foreground">{lab?.labNo}</div>
           </div>
+          <Link
+            href="/account/password"
+            className="text-sm text-muted-foreground hover:text-foreground hover:underline"
+          >
+            Change password
+          </Link>
           <form action={signOutAction}>
             <Button variant="outline" size="sm" type="submit">
               Sign out

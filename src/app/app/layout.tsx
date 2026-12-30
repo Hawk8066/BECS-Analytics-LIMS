@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth/current-user";
+import { gateAccount } from "@/lib/auth/account-gate";
 import { isUndertakingDue, undertakingYear } from "@/lib/undertaking/status";
 import {
   canCoordinateTesting,
@@ -30,6 +32,7 @@ export default async function AppLayout({
   if (user.designation === "CLIENT") redirect("/portal");
   if (user.designation === "VENDOR") redirect("/vendor");
   if (user.designation === "OUTSOURCE_LAB") redirect("/outsource");
+  gateAccount(user, { portal: false });
 
   const active = user.status === "ACTIVE";
   // Force the yearly undertaking before any app usage (first login + each 1 Jan).
@@ -73,6 +76,12 @@ export default async function AppLayout({
           </div>
           <div className="flex items-center gap-3">
             {showFeed && <NotificationBell />}
+            <Link
+              href="/account/password"
+              className="text-sm text-muted-foreground hover:text-foreground hover:underline"
+            >
+              Change password
+            </Link>
             <form action={signOutAction}>
               <Button variant="outline" size="sm" type="submit">
                 Sign out

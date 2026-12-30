@@ -84,6 +84,7 @@ export async function createPersonnelShell(
     data: {
       email: d.email,
       passwordHash,
+      mustChangePassword: true, // temporary password: changed on first sign-in
       status: "PENDING_PROFILE",
       designation: d.designation as Designation,
       facilityId: d.facilityId,

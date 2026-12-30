@@ -24,6 +24,13 @@ export async function authenticate(
     });
   } catch (error) {
     if (error instanceof AuthError) {
+      // Lockout and rate limiting say so; everything else stays generic so the
+      // form doesn't reveal which emails exist.
+      const code = (error as AuthError & { code?: string }).code;
+      if (code === "locked")
+        return "Too many failed attempts. This account is locked for 15 minutes.";
+      if (code === "rate_limited")
+        return "Too many sign-in attempts from this network. Try again in 15 minutes.";
       // A wrong entrance also fails auth; hint at it when an entrance was chosen.
       return as
         ? "Invalid credentials, or you're using the wrong sign-in entrance for this account."

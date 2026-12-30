@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth/current-user";
+import { gateAccount } from "@/lib/auth/account-gate";
 import { prisma } from "@/lib/db";
 import { clientSampleCount } from "@/lib/portal/client";
 import { BecsLogo } from "@/components/becs-logo";
@@ -16,6 +18,7 @@ export default async function PortalLayout({
   if (!user) redirect("/login");
   // Only external client accounts use the portal; staff go to /app.
   if (user.designation !== "CLIENT" || !user.clientId) redirect("/app");
+  gateAccount(user, { portal: true });
 
   const [client, samples] = await Promise.all([
     prisma.client.findUnique({
@@ -34,6 +37,12 @@ export default async function PortalLayout({
             <div className="font-medium">{client?.company ?? user.email}</div>
             <div className="text-xs text-muted-foreground">{client?.clientNo}</div>
           </div>
+          <Link
+            href="/account/password"
+            className="text-sm text-muted-foreground hover:text-foreground hover:underline"
+          >
+            Change password
+          </Link>
           <form action={signOutAction}>
             <Button variant="outline" size="sm" type="submit">
               Sign out

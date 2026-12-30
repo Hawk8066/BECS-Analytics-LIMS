@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useState } from "react";
 import { saveTrainings, type FormState } from "@/lib/actions/personnel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,13 +33,16 @@ export function TrainingSection({
   const [editing, setEditing] = useState(false);
   const [rows, setRows] = useState<TrainingRow[]>(toRows(entries));
   const [state, formAction, pending] = useActionState<FormState, FormData>(
-    saveTrainings,
+    // Close the editor once the server confirms the save. Done here, where the
+    // result arrives, rather than in an effect that watches it.
+    async (prev, formData) => {
+      const result = await saveTrainings(prev, formData);
+      if (result.ok) setEditing(false);
+      return result;
+    },
     {},
   );
 
-  useEffect(() => {
-    if (state.ok) setEditing(false);
-  }, [state.ok]);
 
   const update = (i: number, patch: Partial<TrainingRow>) =>
     setRows((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));

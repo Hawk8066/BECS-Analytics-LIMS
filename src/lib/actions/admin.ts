@@ -80,6 +80,11 @@ async function buildData(
   const newPassword = formData.get("__newPassword");
   if (typeof newPassword === "string" && newPassword.length > 0) {
     data.passwordHash = await hash(newPassword);
+    // A password set by an admin is temporary: the holder must replace it on
+    // their next sign-in. Resetting also clears any lockout.
+    data.mustChangePassword = true;
+    data.failedLoginCount = 0;
+    data.lockedUntil = null;
   }
 
   return data;

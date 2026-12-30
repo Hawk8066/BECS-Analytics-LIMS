@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { saveExperience, type FormState } from "@/lib/actions/personnel";
 import { formatDate, maskDMY, dmyToISO } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -113,13 +113,16 @@ export function ExperienceSection({
   const [editing, setEditing] = useState(false);
   const [rows, setRows] = useState<ExperienceRow[]>(toRows(entries));
   const [state, formAction, pending] = useActionState<FormState, FormData>(
-    saveExperience,
+    // Close the editor once the server confirms the save. Done here, where the
+    // result arrives, rather than in an effect that watches it.
+    async (prev, formData) => {
+      const result = await saveExperience(prev, formData);
+      if (result.ok) setEditing(false);
+      return result;
+    },
     {},
   );
 
-  useEffect(() => {
-    if (state.ok) setEditing(false);
-  }, [state.ok]);
 
   const update = (i: number, patch: Partial<ExperienceRow>) =>
     setRows((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));

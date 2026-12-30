@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth/current-user";
+import { gateAccount } from "@/lib/auth/account-gate";
 import {
   canAccessProductionQc,
   canAdminister,
@@ -26,6 +27,7 @@ export default async function BtfQcLayout({
 }) {
   const user = await getSessionUser();
   if (!user) redirect("/login?callbackUrl=%2Fbtf-qc");
+  gateAccount(user, { portal: false });
   if (user.status !== "ACTIVE") redirect("/app/onboarding");
   if (!canAccessProductionQc(user.designation)) redirect("/app");
 
@@ -53,6 +55,12 @@ export default async function BtfQcLayout({
             className="text-sm text-muted-foreground hover:text-foreground hover:underline"
           >
             BECS LIMS →
+          </Link>
+          <Link
+            href="/account/password"
+            className="text-sm text-muted-foreground hover:text-foreground hover:underline"
+          >
+            Change password
           </Link>
           <form action={signOutAction}>
             <Button variant="outline" size="sm" type="submit">

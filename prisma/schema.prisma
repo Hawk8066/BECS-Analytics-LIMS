@@ -89,6 +89,8 @@ enum AuditAction {
   SIGN
   DECODE
   LOGIN
+  LOGIN_FAILED
+  PASSWORD_CHANGE
 }
 
 enum AttendanceStatus {
@@ -293,6 +295,14 @@ model User {
   email        String      @unique
   passwordHash String? // null until account is activated (Argon2id)
   status       UserStatus  @default(PENDING_PROFILE)
+
+  // Account security. A password set by someone else (account creation, admin
+  // reset) is temporary: mustChangePassword sends the holder to /account/password
+  // before anything else. Failed sign-ins count up to a temporary lockout.
+  mustChangePassword Boolean   @default(false)
+  passwordChangedAt  DateTime?
+  failedLoginCount   Int       @default(0)
+  lockedUntil        DateTime?
   designation  Designation
   facilityId   String
   sectionId    String

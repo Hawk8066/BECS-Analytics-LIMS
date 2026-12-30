@@ -76,6 +76,7 @@ export async function createVendor(
         create: {
           email,
           passwordHash,
+          mustChangePassword: true, // temporary password: changed on first sign-in
           status: "ACTIVE",
           designation: "VENDOR",
           facilityId: actor.facilityId,
@@ -196,6 +197,7 @@ export async function createVendorPortal(
       data: {
         email,
         passwordHash,
+        mustChangePassword: true, // temporary password: changed on first sign-in
         status: "ACTIVE",
         designation: "VENDOR",
         facilityId: actor.facilityId,

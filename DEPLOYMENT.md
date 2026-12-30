@@ -141,7 +141,7 @@ of it:
 
 - Type: **Web Service** (not Static Site — the app is server-rendered)
 - Build: `npm ci && npx prisma generate && npm run build`
-- Start: `npm run start`
+- Start: `npm run start` (runs `prisma migrate deploy` first, via `prestart`)
 - Health check path: `/login`
 - Instance type: Free
 - Node version: from `.node-version` (24.11.1), matching CI
@@ -152,10 +152,17 @@ instance, so the ~1 GB build has ample headroom. The running server idles around
 
 ## Database migrations
 
-Migrations are **deliberately manual**. Deploying does not migrate — so every
-merge that changes `schema.prisma` needs someone to run this, or the new code
-meets an old database and crashes. This is the most likely way the deployment
-breaks.
+Migrations run **automatically at start-up**: `npm run start` triggers the
+`prestart` script, `prisma migrate deploy`, against `DIRECT_URL` before the server
+boots. If a migration fails, the new instance never starts, and Render keeps the
+previous deploy serving.
+
+That makes the ordering rules below matter at deploy time rather than whenever
+someone remembers to migrate. An additive migration (new tables or columns) is
+always safe. A destructive one (`DROP ...`) now runs the moment its deploy starts,
+so check before merging that nothing still in use depends on what it drops.
+
+To run migrations by hand (for example, to test a migration against a copy):
 
 ```bash
 # Against DIRECT_URL (port 5432) — never the pooler

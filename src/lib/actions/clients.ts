@@ -94,6 +94,7 @@ export async function createClient(
         create: {
           email,
           passwordHash,
+          mustChangePassword: true, // temporary password: changed on first sign-in
           status: "ACTIVE",
           designation: "CLIENT",
           facilityId: actor.facilityId,
@@ -230,6 +231,7 @@ export async function createClientPortal(
       data: {
         email,
         passwordHash,
+        mustChangePassword: true, // temporary password: changed on first sign-in
         status: "ACTIVE",
         designation: "CLIENT",
         facilityId: client.facilityId,

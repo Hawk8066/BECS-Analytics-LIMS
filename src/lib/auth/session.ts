@@ -12,6 +12,9 @@ export interface SessionUser {
   vendorId: string | null;
   outsourceLabId: string | null;
   roleKeys: string[];
+  // A temporary password (set at account creation or by an admin) must be
+  // replaced before the account can be used — see /account/password.
+  mustChangePassword: boolean;
   // Senior roles (COO, OM) get cross-section/facility read (SSOT §7).
   canReadCrossSection: boolean;
 }

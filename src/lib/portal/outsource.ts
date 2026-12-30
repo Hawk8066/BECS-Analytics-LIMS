@@ -2,6 +2,7 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/current-user";
+import { gateAccount } from "@/lib/auth/account-gate";
 
 /**
  * Shared data for the outsource-lab portal, now that its two sections are two
@@ -33,6 +34,7 @@ export async function requireOutsourceLab() {
   if (!user) redirect("/login");
   if (user.designation !== "OUTSOURCE_LAB" || !user.outsourceLabId)
     redirect("/app");
+  gateAccount(user, { portal: true });
   return { user, labId: user.outsourceLabId };
 }
 

@@ -32,6 +32,7 @@ const liveAccount = cache(async (userId: string) => {
         designation: true,
         facilityId: true,
         sectionId: true,
+        mustChangePassword: true,
       },
     });
   } catch (e) {
@@ -68,6 +69,8 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     vendorId: u.vendorId ?? null,
     outsourceLabId: u.outsourceLabId ?? null,
     roleKeys: u.roleKeys ?? [],
+    // From the live row only: a token can't carry it, since it changes mid-session.
+    mustChangePassword: live?.mustChangePassword ?? false,
     // Recomputed from the live designation, so a demotion takes effect at once
     // rather than leaving cross-section read on a stale token.
     canReadCrossSection: grantsCrossSectionRead(designation),

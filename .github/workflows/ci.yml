@@ -83,13 +83,8 @@ jobs:
             --script
 
   lint:
-    name: Lint (non-blocking)
+    name: Lint
     runs-on: ubuntu-latest
-    # NOTE: `main` already carries 7 pre-existing eslint errors (react-hooks
-    # set-state-in-effect in the personnel sections, plus finance/page.tsx). This job
-    # reports them without blocking deploys. Once the dev team clears them, delete
-    # this line so lint becomes a real gate.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -99,3 +94,34 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: npm run lint
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    # The integrity suites read and write a real database, so they get a
+    # throwaway Postgres built from the migrations and the seed — never a shared one.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: becs
+          POSTGRES_PASSWORD: becs
+          POSTGRES_DB: becs_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 10s
+          --health-timeout 5s --health-retries 5
+    env:
+      DATABASE_URL: postgresql://becs:becs@localhost:5432/becs_test
+      DIRECT_URL: postgresql://becs:becs@localhost:5432/becs_test
+      SEED_DEV_USERS: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npx prisma migrate deploy
+      - run: npx prisma db seed
+      - run: npm test

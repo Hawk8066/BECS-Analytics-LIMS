@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth/current-user";
+import { gateAccount } from "@/lib/auth/account-gate";
 import { prisma } from "@/lib/db";
 import { vendorCounts } from "@/lib/portal/vendor";
 import { BecsLogo } from "@/components/becs-logo";
@@ -15,6 +17,7 @@ export default async function VendorLayout({
   const user = await getSessionUser();
   if (!user) redirect("/login");
   if (user.designation !== "VENDOR" || !user.vendorId) redirect("/app");
+  gateAccount(user, { portal: true });
 
   const [vendor, counts] = await Promise.all([
     prisma.vendor.findUnique({
@@ -33,6 +36,12 @@ export default async function VendorLayout({
             <div className="font-medium">{vendor?.company ?? user.email}</div>
             <div className="text-xs text-muted-foreground">{vendor?.vendorNo}</div>
           </div>
+          <Link
+            href="/account/password"
+            className="text-sm text-muted-foreground hover:text-foreground hover:underline"
+          >
+            Change password
+          </Link>
           <form action={signOutAction}>
             <Button variant="outline" size="sm" type="submit">
               Sign out

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useState } from "react";
 import { updatePersonnelProfile, type FormState } from "@/lib/actions/personnel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -90,14 +90,16 @@ export function ProfileSection({
 }) {
   const [editing, setEditing] = useState(false);
   const [state, formAction, pending] = useActionState<FormState, FormData>(
-    updatePersonnelProfile,
+    // Close the editor once the server confirms the save. Done here, where the
+    // result arrives, rather than in an effect that watches it.
+    async (prev, formData) => {
+      const result = await updatePersonnelProfile(prev, formData);
+      if (result.ok) setEditing(false);
+      return result;
+    },
     {},
   );
 
-  // Close the editor once the server confirms the save.
-  useEffect(() => {
-    if (state.ok) setEditing(false);
-  }, [state.ok]);
 
   // After a rejected submit, show what the user typed rather than what is
   // stored. React 19 resets the form when the action completes, so without this

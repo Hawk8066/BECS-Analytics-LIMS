@@ -48,6 +48,7 @@ const user: SessionUser = {
   vendorId: null,
   outsourceLabId: null,
   roleKeys: [],
+  mustChangePassword: false,
   canReadCrossSection: false,
 };
 

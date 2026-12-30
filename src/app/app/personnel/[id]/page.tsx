@@ -178,6 +178,8 @@ export default async function PersonnelDetailPage({
     .join("; ");
 
   // Total years of experience (sum of each role's duration; open-ended = to now).
+  // A server component renders once per request, so reading the clock here is fine.
+  // eslint-disable-next-line react-hooks/purity
   const nowMs = Date.now();
   const experienceYears =
     Math.round(
